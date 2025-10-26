@@ -1,15 +1,15 @@
 package org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.processor;
 
 import org.seleznyov.iyu.kfin.ledgerservice.core.configuration.properties.LedgerConfiguration;
-import org.seleznyov.iyu.kfin.ledgerservice.core.constants.EntryRecordOffsetConstants;
 import org.seleznyov.iyu.kfin.ledgerservice.core.constants.PostgresConstants;
-import org.seleznyov.iyu.kfin.ledgerservice.core.postgres.EntryRecordPostgresWriter;
+import org.seleznyov.iyu.kfin.ledgerservice.core.postgres.PostgresWriteWorker;
+import org.seleznyov.iyu.kfin.ledgerservice.core.postgres.PostgresWriter;
 
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 
-public class PostgresEntryRecordRingBufferProcessor implements PipelineRingBufferProcessor {
+public class PostgresRingBufferProcessor implements PipelineRingBufferProcessor {
 
     private static final int BEFORE_BATCH_OPERATION_GAP = PostgresConstants.POSTGRES_HEADER_SIZE;
 
@@ -19,25 +19,47 @@ public class PostgresEntryRecordRingBufferProcessor implements PipelineRingBuffe
         try {
             MethodHandles.Lookup lookup = MethodHandles.lookup();
             PROCESS_OFFSET_VAR_HANDLE = lookup.findVarHandle(
-                PostgresEntryRecordRingBufferProcessor.class, "processOffset", long.class);
+                PostgresRingBufferProcessor.class, "processOffset", long.class);
         } catch (Exception e) {
             throw new ExceptionInInitializerError(e);
         }
     }
 
     private final LedgerConfiguration ledgerConfiguration;
-    private final EntryRecordPostgresWriter postgresWriter;
-    private final WalWriterRingBufferProcessor walProcessor;
+    private final PostgresWriter postgresWriter;
+    private final PipelineRingBufferProcessor walProcessor;
+    private final PostgresWriteWorker[] writeWorkers;
+    private final int recordSize;
     private long processOffset;
+    private int writeSize;
+    private long writeOffset;
 
-    public PostgresEntryRecordRingBufferProcessor(
+    public PostgresRingBufferProcessor(
         LedgerConfiguration ledgerConfiguration,
-        EntryRecordPostgresWriter postgresWriter,
-        WalWriterRingBufferProcessor walProcessor
+        PostgresWriter postgresWriter,
+        PipelineRingBufferProcessor walProcessor,
+        PostgresWriteWorker[] writeWorkers,
+        int recordSize
     ) {
         this.ledgerConfiguration = ledgerConfiguration;
         this.postgresWriter = postgresWriter;
         this.walProcessor = walProcessor;
+        this.writeWorkers = writeWorkers;
+        this.recordSize = recordSize;
+    }
+
+    public boolean tryProcessOffsetForward() {
+        final long currentProcessOffset = (long) PROCESS_OFFSET_VAR_HANDLE.get(this);
+        boolean success = false;
+        for (PostgresWriteWorker writeWorker : writeWorkers) {
+            final long workerWriteOffset = writeWorker.writeOffset();
+            if (currentProcessOffset == workerWriteOffset && !writeWorker.isWriting()) {
+                final long workerWriteSize = writeWorker.writeSize();
+                PROCESS_OFFSET_VAR_HANDLE.setRelease(this, currentProcessOffset + workerWriteSize);
+                success = true;
+            }
+        }
+        return success;
     }
 
     @Override
@@ -47,7 +69,7 @@ public class PostgresEntryRecordRingBufferProcessor implements PipelineRingBuffe
 
     @Override
     public long pipelineProcessOffset() {
-        return (long) PROCESS_OFFSET_VAR_HANDLE.get(this);
+        return (long) PROCESS_OFFSET_VAR_HANDLE.getAcquire(this);
     }
 
     @Override
@@ -88,15 +110,33 @@ public class PostgresEntryRecordRingBufferProcessor implements PipelineRingBuffe
             availableSize = availableBeforeStampOffsetSize;
         }
 
-        if (availableSize < EntryRecordOffsetConstants.POSTGRES_ENTRY_RECORD_SIZE) {
+        if (availableSize < recordSize) {
             availableSize = 0;
         }
-        if (availableSize > processSize) {
-            availableSize = processSize;
-        }
+//        if (availableSize > processSize) {
+//            availableSize = processSize;
+//        }
 
         if (availableSize <= 0) {
             return availableSize;
+        }
+
+        writeOffset = processOffset;
+
+        for (PostgresWriteWorker writeWorker : writeWorkers) {
+            writeSize = availableSize;
+            if (writeSize > processSize) {
+                writeSize = processSize;
+            }
+            if (!writeWorker.isWriting()) {
+                writeWorker.writeSize(writeSize);
+                writeWorker.writeOffset(writeOffset);
+                availableSize -= writeSize;
+                writeOffset += writeSize;
+            }
+            if (writeSize <= 0) {
+                break;
+            }
         }
 
         final long totalWritten = postgresWriter.write(
@@ -115,3 +155,4 @@ public class PostgresEntryRecordRingBufferProcessor implements PipelineRingBuffe
         return totalWritten;
     }
 }
+// Алексей Иванов Золото бунта

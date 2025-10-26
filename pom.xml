@@ -29,6 +29,8 @@
 
         <slf4j.version>2.0.17</slf4j.version>
         <logback.classic.version>1.5.18</logback.classic.version>
+        <netty.version>4.2.7.Final</netty.version>
+        <netty-tcnative.version>2.0.74.Final</netty-tcnative.version>
 
         <junit.jupiter.version>5.12.1</junit.jupiter.version>
     </properties>
@@ -44,6 +46,18 @@
                 <groupId>ch.qos.logback</groupId>
                 <artifactId>logback-classic</artifactId>
                 <version>${logback.classic.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-all</artifactId>
+                <version>${netty.version}</version>
+            </dependency>
+            <!-- Netty native SSL (BoringSSL) for better TLS performance -->
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-tcnative-boringssl-static</artifactId>
+                <version>${netty-tcnative.version}</version>
+                <scope>runtime</scope>
             </dependency>
             <dependency>
                 <groupId>org.junit.jupiter</groupId>

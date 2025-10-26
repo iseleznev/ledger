@@ -14,7 +14,7 @@ public class PipelineSWSRRingBufferHandler {
 
     private static final VarHandle STAMP_OFFSET_VAR_HANDLE;
     private static final VarHandle WAL_SEQUENCE_ID_VAR_HANDLE;
-    private static final VarHandle STATE_SEQUENCE_ID_VAR_HANDLE;
+    private static final VarHandle HASH_TABLE_ORDINAL_VAR_HANDLE;
 
     static {
         try {
@@ -23,8 +23,8 @@ public class PipelineSWSRRingBufferHandler {
                 PipelineSWSRRingBufferHandler.class, "stampOffset", long.class);
             WAL_SEQUENCE_ID_VAR_HANDLE = lookup.findVarHandle(
                 PipelineSWSRRingBufferHandler.class, "walSequenceId", long.class);
-            STATE_SEQUENCE_ID_VAR_HANDLE = lookup.findVarHandle(
-                PipelineSWSRRingBufferHandler.class, "stateSequenceId", long.class);
+            HASH_TABLE_ORDINAL_VAR_HANDLE = lookup.findVarHandle(
+                PipelineSWSRRingBufferHandler.class, "hashTableOrdinal", long.class);
         } catch (Exception e) {
             throw new ExceptionInInitializerError(e);
         }
@@ -36,21 +36,21 @@ public class PipelineSWSRRingBufferHandler {
 
     private long stampOffset;
     private long walSequenceId;
-    private long stateSequenceId;
+    private long hashTableOrdinal;
 
     public PipelineSWSRRingBufferHandler(MemorySegment memorySegment) {
         this.memorySegment = memorySegment;
         this.arenaSize = memorySegment.byteSize();
         this.halfArenaSize = this.arenaSize >> 1;
         this.stampOffset = 0;
-        this.stateSequenceId = 0;
+        this.hashTableOrdinal = 0;
         this.walSequenceId = 0;
     }
 
     /**
      * Single writer - fence'ы достаточно, CAS не нужен
      */
-    public boolean tryStampForward(RingBufferStamper ringBufferStamper, long pipelineProcessOffset, long walSequenceId, long stateSequenceId, int maxAttempts) {
+    public boolean tryStampForward(RingBufferStamper ringBufferStamper, long pipelineProcessOffset, long walSequenceId, long hashTableOrdinal, int maxAttempts) {
         long recordSize = ringBufferStamper.stampRecordSize();
 
         for (int attempt = 0; attempt < maxAttempts; attempt++) {
@@ -85,7 +85,7 @@ public class PipelineSWSRRingBufferHandler {
                 continue;
             }
 
-            ringBufferStamper.stamp(memorySegment, currentProcessOffset, availableSize, walSequenceId, stateSequenceId);
+            ringBufferStamper.stamp(memorySegment, currentProcessOffset, availableSize, walSequenceId, hashTableOrdinal);
 
             if (currentProcessOffset >= this.halfArenaSize && nextStampOffset <= this.halfArenaSize && availableSize > 0) {
                 final long bufferStartSequenceId = (long) WAL_SEQUENCE_ID_VAR_HANDLE.get(this);
@@ -96,7 +96,7 @@ public class PipelineSWSRRingBufferHandler {
                 WAL_SEQUENCE_ID_VAR_HANDLE.set(this, walSequenceId - bufferStartEntriesAhead);
             }
 
-            STATE_SEQUENCE_ID_VAR_HANDLE.set(this, stateSequenceId);
+            HASH_TABLE_ORDINAL_VAR_HANDLE.set(this, hashTableOrdinal);
             STAMP_OFFSET_VAR_HANDLE.setRelease(this, nextStampOffset);
 
             return true;
@@ -112,7 +112,7 @@ public class PipelineSWSRRingBufferHandler {
     ) {
         final long currentStampOffset = (long) STAMP_OFFSET_VAR_HANDLE.getAcquire(this);
         final long currentProcessOffset = processor.pipelineProcessOffset();
-        final long stateSequenceId = (long) STATE_SEQUENCE_ID_VAR_HANDLE.get(this);
+        final long stateSequenceId = (long) HASH_TABLE_ORDINAL_VAR_HANDLE.get(this);
         final long walSequenceId = (long) WAL_SEQUENCE_ID_VAR_HANDLE.get(this);
 
         long availableSize;
@@ -140,7 +140,7 @@ public class PipelineSWSRRingBufferHandler {
             return availableSize;
         }
 
-        return processor.process(memorySegment, arenaSize, stampOffset, availableSize, walSequenceId, stateSequenceId);
+        return processor.process(memorySegment, arenaSize, stampOffset, (int) availableSize, walSequenceId, stateSequenceId);
     }
 
     public long walSequenceId() {
@@ -148,7 +148,7 @@ public class PipelineSWSRRingBufferHandler {
     }
 
     public long stateSequenceId() {
-        return (long) STATE_SEQUENCE_ID_VAR_HANDLE.getAcquire(this);
+        return (long) HASH_TABLE_ORDINAL_VAR_HANDLE.getAcquire(this);
     }
 
     public long stampOffset() {

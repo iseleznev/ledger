@@ -26,7 +26,7 @@ public class SWSRStripeEventLoopProcessor implements RingBufferProcessor {
 
     @Override
     public long processOffset() {
-        throw new UnsupportedOperationException("Not supported for WAL-process.");
+        throw new UnsupportedOperationException("Not supported for pipeline ring buffer processor.");
     }
 
     @Override

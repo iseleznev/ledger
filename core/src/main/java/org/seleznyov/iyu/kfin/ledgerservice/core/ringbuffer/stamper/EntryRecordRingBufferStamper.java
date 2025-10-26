@@ -12,7 +12,7 @@ import java.util.UUID;
 
 import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.CommonConstants.LENGTH_TYPE;
 import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.EntryRecordOffsetConstants.*;
-import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.TransferRequestOffsetConstants.*;
+import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.TransferOperationConstants.*;
 import static org.seleznyov.iyu.kfin.ledgerservice.core.model.EntryType.CREDIT;
 import static org.seleznyov.iyu.kfin.ledgerservice.core.model.EntryType.DEBIT;
 import static org.seleznyov.iyu.kfin.ledgerservice.core.utils.Uuid7Utils.nextUuid7;
@@ -41,16 +41,16 @@ public class EntryRecordRingBufferStamper implements RingBufferStamper {
         stampEntryRecord(
             memorySegment,
             stampOffset,
-            transferRingBufferMemorySegment.get(ValueLayout.JAVA_LONG, transferOffset + TRANSFER_DEBIT_ACCOUNT_ID_MSB_OFFSET),
-            transferRingBufferMemorySegment.get(ValueLayout.JAVA_LONG, transferOffset + TRANSFER_DEBIT_ACCOUNT_ID_LSB_OFFSET),
+            transferRingBufferMemorySegment.get(ValueLayout.JAVA_LONG, transferOffset + TRANSFER_OPERATION_DEBIT_ACCOUNT_ID_MSB_OFFSET),
+            transferRingBufferMemorySegment.get(ValueLayout.JAVA_LONG, transferOffset + TRANSFER_OPERATION_DEBIT_ACCOUNT_ID_LSB_OFFSET),
             DEBIT.shortFromEntryType(),
             debitAccountEntryRecordOrdinal
         );
         stampEntryRecord(
             memorySegment,
             stampOffset + POSTGRES_ENTRY_RECORD_SIZE,
-            transferRingBufferMemorySegment.get(ValueLayout.JAVA_LONG, transferOffset + TRANSFER_CREDIT_ACCOUNT_ID_MSB_OFFSET),
-            transferRingBufferMemorySegment.get(ValueLayout.JAVA_LONG, transferOffset + TRANSFER_CREDIT_ACCOUNT_ID_LSB_OFFSET),
+            transferRingBufferMemorySegment.get(ValueLayout.JAVA_LONG, transferOffset + TRANSFER_OPERATION_CREDIT_ACCOUNT_ID_MSB_OFFSET),
+            transferRingBufferMemorySegment.get(ValueLayout.JAVA_LONG, transferOffset + TRANSFER_OPERATION_CREDIT_ACCOUNT_ID_LSB_OFFSET),
             CREDIT.shortFromEntryType(),
             creditAccountEntryRecordOrdinal
         );
@@ -58,7 +58,7 @@ public class EntryRecordRingBufferStamper implements RingBufferStamper {
 
     @Override
     public long stampRecordSize() {
-        return TRANSFER_STAMP_SIZE;
+        return TRANSFER_OPERATION_SIZE;
     }
 
     public void creditAccountEntryRecordOrdinal(long creditAccountEntryRecordOrdinal) {
@@ -73,7 +73,7 @@ public class EntryRecordRingBufferStamper implements RingBufferStamper {
         memorySegment.set(LENGTH_TYPE, stampOffset + AMOUNT_LENGTH_OFFSET, (short) AMOUNT_TYPE.byteSize());
         memorySegment.set(
             AMOUNT_TYPE, stampOffset + AMOUNT_OFFSET,
-            transferRingBufferMemorySegment.get(TRANSFER_AMOUNT_TYPE, transferOffset + TRANSFER_AMOUNT_OFFSET)
+            transferRingBufferMemorySegment.get(TRANSFER_OPERATION_AMOUNT_TYPE, transferOffset + TRANSFER_OPERATION_AMOUNT_OFFSET)
         );
         memorySegment.set(LENGTH_TYPE, stampOffset + ENTRY_TYPE_LENGTH_OFFSET, (short) ENTRY_TYPE_TYPE.byteSize());
         memorySegment.set(
@@ -102,7 +102,7 @@ public class EntryRecordRingBufferStamper implements RingBufferStamper {
         memorySegment.set(
             CREATED_AT_TYPE,
             stampOffset + CREATED_AT_OFFSET,
-            transferRingBufferMemorySegment.get(TRANSFER_CREATED_AT_TYPE, transferOffset + TRANSFER_CREATED_AT_OFFSET)
+            transferRingBufferMemorySegment.get(TRANSFER_OPERATION_CREATED_AT_TYPE, transferOffset + TRANSFER_OPERATION_CREATED_AT_OFFSET)
         );
 
         final long operationDay = LocalDateTime.now().toInstant(ZoneOffset.UTC).truncatedTo(ChronoUnit.DAYS).toEpochMilli();
@@ -130,24 +130,24 @@ public class EntryRecordRingBufferStamper implements RingBufferStamper {
         memorySegment.set(
             ENTRY_RECORD_TRANSFER_ID_TYPE,
             stampOffset + EntryRecordOffsetConstants.ENTRY_RECORD_TRANSFER_ID_MSB_OFFSET,
-            transferRingBufferMemorySegment.get(TRANSFER_ID_TYPE, transferOffset + TRANSFER_ID_MSB_OFFSET)
+            transferRingBufferMemorySegment.get(TRANSFER_OPERATION_ID_TYPE, transferOffset + TRANSFER_OPERATION_ID_MSB_OFFSET)
         );
         memorySegment.set(
             ENTRY_RECORD_TRANSFER_ID_TYPE,
             stampOffset + EntryRecordOffsetConstants.ENTRY_RECORD_TRANSFER_ID_LSB_OFFSET,
-            transferRingBufferMemorySegment.get(TRANSFER_ID_TYPE, transferOffset + ENTRY_RECORD_TRANSFER_ID_LSB_OFFSET)
+            transferRingBufferMemorySegment.get(TRANSFER_OPERATION_ID_TYPE, transferOffset + TRANSFER_OPERATION_ID_LSB_OFFSET)
         );
 
         memorySegment.set(LENGTH_TYPE, stampOffset + IDEMPOTENCY_KEY_LENGTH_OFFSET, (short) (IDEMPOTENCY_KEY_TYPE.byteSize() << 1));
         memorySegment.set(
             IDEMPOTENCY_KEY_TYPE,
             stampOffset + IDEMPOTENCY_KEY_MSB_OFFSET,
-            transferRingBufferMemorySegment.get(TRANSFER_IDEMPOTENCY_KEY_TYPE, transferOffset + TRANSFER_IDEMPOTENCY_KEY_MSB_OFFSET)
+            transferRingBufferMemorySegment.get(TRANSFER_OPERATION_IDEMPOTENCY_KEY_TYPE, transferOffset + TRANSFER_OPERATION_IDEMPOTENCY_KEY_MSB_OFFSET)
         );
         memorySegment.set(
             IDEMPOTENCY_KEY_TYPE,
             stampOffset + IDEMPOTENCY_KEY_LSB_OFFSET,
-            transferRingBufferMemorySegment.get(TRANSFER_IDEMPOTENCY_KEY_TYPE, transferOffset + TRANSFER_IDEMPOTENCY_KEY_LSB_OFFSET)
+            transferRingBufferMemorySegment.get(TRANSFER_OPERATION_IDEMPOTENCY_KEY_TYPE, transferOffset + TRANSFER_OPERATION_IDEMPOTENCY_KEY_LSB_OFFSET)
         );
 
         memorySegment.set(LENGTH_TYPE, stampOffset + ORDINAL_LENGTH_OFFSET, (short) CURRENCY_CODE_TYPE.byteSize());

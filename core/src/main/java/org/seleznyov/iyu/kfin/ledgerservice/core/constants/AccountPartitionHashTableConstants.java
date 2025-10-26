@@ -53,5 +53,5 @@ public interface AccountPartitionHashTableConstants {
     // Robin Hood параметры
 //    int MAX_PSL = 16; // Максимальный Probe Sequence Length
     double HASH_TABLE_LOAD_FACTOR = 0.85; // Агрессивный для экономии памяти
-    long HASH_TABLE_PREALLOC_CHUNK = 1_048_576; // 1M элементов
+    int HASH_TABLE_PREALLOC_CHUNK = 1_048_576; // 1M элементов
 }

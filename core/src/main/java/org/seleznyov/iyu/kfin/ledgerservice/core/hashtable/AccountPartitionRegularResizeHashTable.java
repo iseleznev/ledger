@@ -6,7 +6,7 @@ import java.util.UUID;
 
 import static java.lang.foreign.ValueLayout.*;
 import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.AccountPartitionHashTableConstants.*;
-import static org.seleznyov.iyu.kfin.ledgerservice.core.utils.OrdinalUtils.nextOrdinal;
+import static org.seleznyov.iyu.kfin.ledgerservice.core.utils.OrdinalUtils.nextTimestampBasedOrdinal;
 
 public class AccountPartitionRegularResizeHashTable implements AccountPartitionHashTable {
 
@@ -435,7 +435,7 @@ public class AccountPartitionRegularResizeHashTable implements AccountPartitionH
 
     public long ordinalForward(long offset) {
         final long ordinal = memorySegment.get(JAVA_LONG, offset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET);
-        final long nextOrdinal = nextOrdinal(ordinal);
+        final long nextOrdinal = nextTimestampBasedOrdinal(ordinal);
         memorySegment.set(JAVA_LONG, offset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET, nextOrdinal);
         return nextOrdinal;
     }

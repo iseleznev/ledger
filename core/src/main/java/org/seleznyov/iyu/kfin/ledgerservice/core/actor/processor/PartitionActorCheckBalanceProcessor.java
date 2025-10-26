@@ -10,7 +10,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.UUID;
 
-import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.TransferRequestOffsetConstants.*;
+import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.TransferOperationConstants.*;
 
 public class PartitionActorCheckBalanceProcessor {
 
@@ -32,9 +32,9 @@ public class PartitionActorCheckBalanceProcessor {
     }
 
     public boolean checkBalance(AccountPartitionHashTable accountsPartitionHashTable, LedgerConfiguration ledgerConfiguration, long actorPartitionId, long transferOffset) {
-        final long accountIdMsb = transferRingBufferMemorySegment.get(ValueLayout.JAVA_LONG, transferOffset + TRANSFER_DEBIT_ACCOUNT_ID_MSB_OFFSET);
-        final long accountIdLsb = transferRingBufferMemorySegment.get(ValueLayout.JAVA_LONG, transferOffset + TRANSFER_DEBIT_ACCOUNT_ID_LSB_OFFSET);
-        final long amount = transferRingBufferMemorySegment.get(ValueLayout.JAVA_LONG, transferOffset + TRANSFER_AMOUNT_OFFSET);
+        final long accountIdMsb = transferRingBufferMemorySegment.get(ValueLayout.JAVA_LONG, transferOffset + TRANSFER_OPERATION_DEBIT_ACCOUNT_ID_MSB_OFFSET);
+        final long accountIdLsb = transferRingBufferMemorySegment.get(ValueLayout.JAVA_LONG, transferOffset + TRANSFER_OPERATION_DEBIT_ACCOUNT_ID_LSB_OFFSET);
+        final long amount = transferRingBufferMemorySegment.get(ValueLayout.JAVA_LONG, transferOffset + TRANSFER_OPERATION_AMOUNT_OFFSET);
         final UUID debitAccountId = new UUID(accountIdMsb, accountIdLsb);
         final long accountOffset = accountsPartitionHashTable.getOffset(debitAccountId);
         final long accountTableOrdinal = accountsPartitionHashTable.getAccountTableOrdinal(accountOffset);

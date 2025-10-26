@@ -20,8 +20,7 @@ public class AccountPartitionChunkDispatcher {
         this.arena = arena;
         this.ledgerConfiguration = ledgerConfiguration;
         this.chunkTables = new AccountPartitionLazyResizeHashTable[
-            ledgerConfiguration.accountsPartition().partitionAccountsCount()
-                / ledgerConfiguration.accountsPartition().partitionChunkAccountsCount()
+                ledgerConfiguration.accountsPartition().partitionPagesCount()
             ];
 
     }
@@ -30,7 +29,7 @@ public class AccountPartitionChunkDispatcher {
         for (int index = 0; index < chunkTables.length; index++) {
             chunkTables[index] = new AccountPartitionLazyResizeHashTable(
                 arena,
-                ledgerConfiguration.accountsPartition().partitionChunkAccountsCount(),
+                ledgerConfiguration.accountsPartition().partitionInitialAccountsCount(),
                 ledgerConfiguration.accountsPartition().maxPsl()
             );
         }
