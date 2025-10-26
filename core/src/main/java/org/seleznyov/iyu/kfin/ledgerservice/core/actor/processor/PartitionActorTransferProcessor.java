@@ -1,9 +1,7 @@
 package org.seleznyov.iyu.kfin.ledgerservice.core.actor.processor;
 
 import org.seleznyov.iyu.kfin.ledgerservice.core.configuration.properties.LedgerConfiguration;
-import org.seleznyov.iyu.kfin.ledgerservice.core.constants.TransferRequestOffsetConstants;
 import org.seleznyov.iyu.kfin.ledgerservice.core.hashtable.AccountPartitionHashTable;
-import org.seleznyov.iyu.kfin.ledgerservice.core.hashtable.AccountPartitionLazyResizeHashTable;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.SWSRRingBufferHandler;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.SimpleSWSRRingBufferHandler;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.stamper.EntryRecordRingBufferStamper;
@@ -17,9 +15,10 @@ import java.util.UUID;
 import java.util.concurrent.locks.LockSupport;
 
 import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.EntryRecordOffsetConstants.POSTGRES_ENTRY_RECORD_SIZE;
-import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.TransferRequestOffsetConstants.*;
+import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.TransferOperationConstants.*;
 import static org.seleznyov.iyu.kfin.ledgerservice.core.model.EntryType.CREDIT;
 import static org.seleznyov.iyu.kfin.ledgerservice.core.model.EntryType.DEBIT;
+import static org.seleznyov.iyu.kfin.ledgerservice.core.utils.OrdinalUtils.nextTimestampBasedOrdinal;
 import static org.seleznyov.iyu.kfin.ledgerservice.core.utils.PartitionUtils.partitionNumber;
 
 public class PartitionActorTransferProcessor {
@@ -56,21 +55,22 @@ public class PartitionActorTransferProcessor {
         this.actorPartitionNumber = actorPartitionNumber;
     }
 
-    public void processTransfers(AccountPartitionHashTable accountsPartitionHashTable, LedgerConfiguration ledgerConfiguration) {
+    public long processTransfers(AccountPartitionHashTable accountsPartitionHashTable, LedgerConfiguration ledgerConfiguration, long lastWalSequenceId) {
+        long walSequenceId = lastWalSequenceId;
         final long transferProcessSize = transferRequestRingBufferHandler.readyToProcess(ledgerConfiguration.partitionActor().transfersCountQuota() * POSTGRES_ENTRY_RECORD_SIZE, POSTGRES_ENTRY_RECORD_SIZE);
         if (transferProcessSize >= 0) {
             long transferProcessOffset = transferRequestRingBufferHandler.processOffset();
             for (long offset = transferRequestRingBufferHandler.processOffset(); offset < transferProcessOffset + transferProcessSize; offset += POSTGRES_ENTRY_RECORD_SIZE) {
                 final MemorySegment memorySegment = transferRequestRingBufferHandler.memorySegment();
                 final UUID creditAccount = new UUID(
-                    memorySegment.get(ValueLayout.JAVA_LONG, offset + TRANSFER_CREDIT_ACCOUNT_ID_MSB_OFFSET),
-                    memorySegment.get(ValueLayout.JAVA_LONG, offset + TRANSFER_CREDIT_ACCOUNT_ID_LSB_OFFSET)
+                    memorySegment.get(ValueLayout.JAVA_LONG, offset + TRANSFER_OPERATION_CREDIT_ACCOUNT_ID_MSB_OFFSET),
+                    memorySegment.get(ValueLayout.JAVA_LONG, offset + TRANSFER_OPERATION_CREDIT_ACCOUNT_ID_LSB_OFFSET)
                 );
                 final UUID debitAccount = new UUID(
-                    memorySegment.get(ValueLayout.JAVA_LONG, offset + TRANSFER_DEBIT_ACCOUNT_ID_MSB_OFFSET),
-                    memorySegment.get(ValueLayout.JAVA_LONG, offset + TRANSFER_DEBIT_ACCOUNT_ID_LSB_OFFSET)
+                    memorySegment.get(ValueLayout.JAVA_LONG, offset + TRANSFER_OPERATION_DEBIT_ACCOUNT_ID_MSB_OFFSET),
+                    memorySegment.get(ValueLayout.JAVA_LONG, offset + TRANSFER_OPERATION_DEBIT_ACCOUNT_ID_LSB_OFFSET)
                 );
-                final long amount = memorySegment.get(ValueLayout.JAVA_LONG, offset + TransferRequestOffsetConstants.TRANSFER_AMOUNT_OFFSET);
+                final long amount = memorySegment.get(ValueLayout.JAVA_LONG, offset + TRANSFER_OPERATION_AMOUNT_OFFSET);
                 long homeAccountTableOffset = 0;
                 final int debitAccountPartitionNumber = partitionNumber(debitAccount, ledgerConfiguration.accountsPartitionsCount());
                 int homeEntryType = DEBIT.shortFromEntryType();
@@ -135,11 +135,20 @@ public class PartitionActorTransferProcessor {
                 }
                 entryRecordStamper.transactionOffset(offset);
 //                snapshotStamper.accountOffset(offset);
-                final boolean walStamped = walRingBufferHandler.tryStampForward(entryRecordStamper, ledgerConfiguration.ringBuffer().wal().writeAttempts());
+                //WAL sequence Id нужно генерировать раз в интервал с датой и временем в левой части
+                walSequenceId = nextTimestampBasedOrdinal(walSequenceId);
+                final boolean walStamped = walRingBufferHandler.tryStampForward(entryRecordStamper, walSequenceId, accountsPartitionHashTable.currentTableOrdinal(), ledgerConfiguration.ringBuffer().wal().writeAttempts());
                 if (!walStamped) {
                     log.error("Failed to stamp entry record to WAL ring buffer due {} attempts", ledgerConfiguration.ringBuffer().wal().writeAttempts());
-                    while (!walRingBufferHandler.tryStampForward(entryRecordStamper, ledgerConfiguration.ringBuffer().wal().writeAttempts())) {
+                    int attempts = 0;
+                    boolean stamped = false;
+                    while (!stamped && attempts < ledgerConfiguration.ringBuffer().actorTransferOperations().writeAttempts()) {
+                        stamped = walRingBufferHandler.tryStampForward(entryRecordStamper, walSequenceId, accountsPartitionHashTable.currentTableOrdinal(), ledgerConfiguration.ringBuffer().wal().writeAttempts());
                         LockSupport.parkNanos(100_000_000L);
+                        attempts++;
+                    }
+                    if (!stamped) {
+                        throw new IllegalStateException(String.format("Failed to stamp entry record to WAL ring buffer after %d attempts", ledgerConfiguration.ringBuffer().actorTransferOperations().writeAttempts()));
                     }
                 }
 //                final boolean tableStamped = snapshotRingBufferHandler.tryStampForward(entryRecordStamper, ledgerConfiguration.ringBuffer().snapshot().writeAttempts());
@@ -160,5 +169,6 @@ public class PartitionActorTransferProcessor {
             }
             transferRequestRingBufferHandler.processedForward(transferProcessSize);
         }
+        return walSequenceId;
     }
 }

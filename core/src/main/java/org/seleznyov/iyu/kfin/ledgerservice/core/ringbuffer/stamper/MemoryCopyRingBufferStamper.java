@@ -10,8 +10,8 @@ public class MemoryCopyRingBufferStamper implements RingBufferStamper {
     private long sourceOffset;
 
 
-    public MemoryCopyRingBufferStamper(SWSRRingBufferHandler transactionRingBuffer) {
-        this.sourceMemorySegment = transactionRingBuffer.memorySegment();
+    public MemoryCopyRingBufferStamper(MemorySegment sourceMemorySegment) {
+        this.sourceMemorySegment = sourceMemorySegment;
     }
 
     public void sourceOffset(long offset) {

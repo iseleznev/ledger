@@ -36,6 +36,25 @@
     </properties>
 
     <dependencies>
+        <!-- Core module -->
+        <dependency>
+            <groupId>org.seleznyov.iyu.kfin</groupId>
+            <artifactId>ledger-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- Netty -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-all</artifactId>
+        </dependency>
+
+        <!-- Netty TLS (BoringSSL) for TLS 1.3 support -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-tcnative-boringssl-static</artifactId>
+        </dependency>
+
         <!-- Logging -->
         <dependency>
             <groupId>org.slf4j</groupId>

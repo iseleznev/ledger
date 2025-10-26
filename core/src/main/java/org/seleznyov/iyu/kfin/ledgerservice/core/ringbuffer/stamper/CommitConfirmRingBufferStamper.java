@@ -7,6 +7,12 @@ import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.EntryRecordOff
 
 public class CommitConfirmRingBufferStamper implements RingBufferStamper {
 
+    private long snapshotSequenceId;
+
+    public void snapshotSequenceId(long snapshotSequenceId) {
+        this.snapshotSequenceId = snapshotSequenceId;
+    }
+
     @Override
     public void stamp(MemorySegment memorySegment, long stampOffset, long availableSize, long walSequenceId, long stateSequenceId) {
         if (availableSize < POSTGRES_ENTRY_RECORD_SIZE) {
@@ -15,7 +21,7 @@ public class CommitConfirmRingBufferStamper implements RingBufferStamper {
         memorySegment.set(
             COMMIT_CONFIRM_PARTITION_HASH_TABLE_COMMIT_ORDINAL_TYPE,
             stampOffset + COMMIT_CONFIRM_PARTITION_HASH_TABLE_COMMIT_ORDINAL_OFFSET,
-            stateSequenceId
+            snapshotSequenceId
         );
     }
 

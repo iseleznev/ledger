@@ -1,0 +1,108 @@
+# Ledger Service Configuration
+# Конфигурация без использования Spring/Spring Boot
+
+ledger:
+  # Количество партиций для аккаунтов
+  accountsPartitionsCount: 16
+
+  # Конфигурация Write-Ahead Log
+  wal:
+    path: "./data/wal"
+    writeAttempts: 1000
+    maxFileSize: 1073741824  # 1GB
+
+  # Конфигурация снапшотов
+  snapshot:
+    path: "./data/snapshots"
+    writeAttempts: 1000
+
+  # Конфигурация PostgreSQL
+  postgres:
+    url: "jdbc:postgresql://localhost:5432/ledger"
+    username: "ledger_user"
+    password: "ledger_password"
+    maxConnections: 10
+    batchSize: 1000
+
+  # Конфигурация Ring Buffers
+  ringBuffer:
+    # Commits ring buffer (SWSR)
+    commits:
+      capacity: 10000
+      writeAttempts: 1000
+
+    # Transfer requests ring buffer (MWSR - от Netty воркеров)
+    transferRequests:
+      capacity: 100000
+      expectedBatchSize: 12800  # 100 записей * 128 байт
+      maxIdleSpins: 100
+      parkNanos: 1000  # 1 микросекунда
+
+    # Actor transfers ring buffer (SWSR - для каждой партиции)
+    actorTransfers:
+      capacity: 10000
+      writeAttempts: 1000
+
+    # Partition amounts ring buffer (SWSR)
+    partitionAmounts:
+      capacity: 10000
+      writeAttempts: 1000
+
+    # WAL processing ring buffer (Pipeline SWSR)
+    walProcessing:
+      capacity: 10000
+      writeAttempts: 1000
+
+    # Snapshot processing ring buffer (Pipeline SWSR)
+    snapshotProcessing:
+      capacity: 10000
+      writeAttempts: 1000
+
+    # Snapshot ring buffer (EventLoop SWSR)
+    snapshot:
+      capacity: 10000
+      expectedBatchSize: 12800
+      maxIdleSpins: 100
+      parkNanos: 1000
+      writeAttempts: 1000
+
+    # WAL ring buffer (EventLoop SWSR)
+    wal:
+      capacity: 10000
+      expectedBatchSize: 12800
+      maxIdleSpins: 100
+      parkNanos: 1000
+      writeAttempts: 1000
+
+  # Конфигурация hot accounts (в памяти)
+  hotAccounts:
+    hashTableCapacity: 100000
+
+  # Конфигурация warm accounts (кэш)
+  warmAccounts:
+    hashTableCapacity: 1000000
+
+  # Конфигурация ledger entries
+  entries:
+    batchSize: 1000
+
+  # Конфигурация partition actors
+  partitionActor:
+    maxIdleSpins: 100
+    parkNanos: 1000  # 1 микросекунда
+
+  # Конфигурация account partitions
+  accountsPartition:
+    hashTableCapacity: 100000
+
+# Конфигурация логирования (optional, для logback)
+logging:
+  level:
+    root: INFO
+    org.seleznyov.iyu.kfin.ledgerservice: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+  file:
+    name: "./logs/ledger-service.log"
+    max-size: 100MB
+    max-history: 30

@@ -83,8 +83,8 @@ public class SWMRRingBufferHandler {
     }
 
     public boolean tryStampForward(RingBufferStamper stamper, int maxAttempts) {
-        int spinAttempts = ledgerConfiguration.ringBuffer().processing().writeSpinAttempts();
-        int yieldAttempts = ledgerConfiguration.ringBuffer().processing().writeYieldAttempts();
+        int spinAttempts = ledgerConfiguration.ringBuffer().walProcessing().writeSpinAttempts();
+        int yieldAttempts = ledgerConfiguration.ringBuffer().walProcessing().writeYieldAttempts();
         for (int attempt = 0; attempt < maxAttempts; attempt++) {
             // Single writer reading own field - plain read OK
             long currentStampOffset = stampOffset;

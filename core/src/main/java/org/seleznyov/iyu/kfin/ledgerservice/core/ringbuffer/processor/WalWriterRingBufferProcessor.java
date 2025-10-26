@@ -1,13 +1,17 @@
 package org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.processor;
 
 import org.seleznyov.iyu.kfin.ledgerservice.core.configuration.properties.LedgerConfiguration;
-import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.SWSRRingBufferHandler;
+import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.MWSRRingBufferHandler;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.stamper.CommitConfirmRingBufferStamper;
+import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.stamper.InterPartitionAmountsRingBufferStamper;
 import org.seleznyov.iyu.kfin.ledgerservice.core.wal.WalWriter;
 
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+
+import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.EntryRecordOffsetConstants.POSTGRES_ENTRY_RECORD_SIZE;
+import static org.seleznyov.iyu.kfin.ledgerservice.core.utils.PartitionUtils.partitionNumber;
 
 public class WalWriterRingBufferProcessor implements PipelineRingBufferProcessor {
 
@@ -25,19 +29,25 @@ public class WalWriterRingBufferProcessor implements PipelineRingBufferProcessor
 
     private final LedgerConfiguration ledgerConfiguration;
     private final WalWriter walWriter;
-    private final SWSRRingBufferHandler commitRingBufferHandler;
+    private final MWSRRingBufferHandler commitRingBufferHandler;
     private final CommitConfirmRingBufferStamper commitRingBufferStamper;
+    private final MWSRRingBufferHandler interPartitionAmountsRingBufferHandler;
+    private final InterPartitionAmountsRingBufferStamper interPartitionAmountsRingBufferStamper;
     private long processOffset;
 
     public WalWriterRingBufferProcessor(
         LedgerConfiguration ledgerConfiguration,
-        SWSRRingBufferHandler commitRingBufferHandler,
+        MWSRRingBufferHandler commitRingBufferHandler,
         CommitConfirmRingBufferStamper commitRingBufferStamper,
+        MWSRRingBufferHandler interPartitionAmountsRingBufferHandler,
+        InterPartitionAmountsRingBufferStamper interPartitionAmountsRingBufferStamper,
         WalWriter walWriter
     ) {
         this.ledgerConfiguration = ledgerConfiguration;
         this.commitRingBufferHandler = commitRingBufferHandler;
         this.commitRingBufferStamper = commitRingBufferStamper;
+        this.interPartitionAmountsRingBufferHandler = interPartitionAmountsRingBufferHandler;
+        this.interPartitionAmountsRingBufferStamper = interPartitionAmountsRingBufferStamper;
         this.walWriter = walWriter;
     }
 
@@ -83,18 +93,28 @@ public class WalWriterRingBufferProcessor implements PipelineRingBufferProcessor
             return availableSize;
         }
 
+        final long actualWalSequenceId = walSequenceId + (currentProcessOffset / POSTGRES_ENTRY_RECORD_SIZE);
+
         final long totalWritten = walWriter.write(
             memorySegment,
-            walSequenceId,
+            actualWalSequenceId,
             currentProcessOffset,
             availableSize
         );
+
+        commitRingBufferStamper.snapshotSequenceId(stateSequenceId);
         commitRingBufferHandler.tryStampForward(
             commitRingBufferStamper,
-            walSequenceId,
-            stateSequenceId,
-            ledgerConfiguration.ringBuffer().commits().writeAttempts()
+            ledgerConfiguration.ringBuffer().commitsConfirmations().writeAttempts()
         );
+        long sendOffset = currentProcessOffset;
+        while (sendOffset < currentProcessOffset + totalWritten) {
+            interPartitionAmountsRingBufferHandler.tryStampForward(
+                interPartitionAmountsRingBufferStamper,
+                ledgerConfiguration.ringBuffer().externalPartitionsAmounts().writeAttempts()
+            );
+            sendOffset += POSTGRES_ENTRY_RECORD_SIZE;
+        }
         currentProcessOffset += totalWritten;
         if (currentProcessOffset >= arenaSize) {
             currentProcessOffset = 0;

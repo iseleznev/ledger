@@ -6,6 +6,11 @@ import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.CommonConstant
 import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.CommonConstants.LENGTH_TYPE;
 
 public interface SnapshotOffsetConstants {
+
+    long SNAPSHOT_INDEX_MAGIC_PREFIX = 0x4C44475253_4E4958L; // "LDGRSNIX"
+    long SNAPSHOT_WAL_MAGIC_PREFIX = 0x4C44475253_4E574CL; // "LDGRSNWL"
+    long SNAPSHOT_CHECKPOINT_MAGIC_PREFIX = 0x4C44475253_4E4350L; // "LDGRSNCP"
+
     int FIELD_COUNT_OFFSET = 0;
     ValueLayout FIELD_COUNT_TYPE = ValueLayout.JAVA_SHORT;
 

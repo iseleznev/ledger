@@ -6,6 +6,10 @@ import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.CommonConstant
 import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.CommonConstants.LENGTH_TYPE;
 
 public interface EntryRecordOffsetConstants {
+
+    long ENTRY_RECORD_WAL_MAGIC_PREFIX = 0x4C4447522D_57414CL; // "LDGR-WAL"
+    long ENTRY_RECORD_CHECKPOINT_MAGIC_PREFIX = 0x4C44475243_4B5054L; // "LDGRCKPT"
+
     int FIELD_COUNT_OFFSET = 0;
     ValueLayout FIELD_COUNT_TYPE = ValueLayout.JAVA_SHORT;
 

@@ -6,7 +6,7 @@ import java.util.UUID;
 
 import static java.lang.foreign.ValueLayout.*;
 import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.AccountPartitionHashTableConstants.*;
-import static org.seleznyov.iyu.kfin.ledgerservice.core.utils.OrdinalUtils.nextOrdinal;
+import static org.seleznyov.iyu.kfin.ledgerservice.core.utils.OrdinalUtils.nextTimestampBasedOrdinal;
 
 public class AccountPartitionLazyResizeHashTable implements AccountPartitionHashTable {
 
@@ -527,16 +527,18 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
 
     public void increaseBalance(long currentOffset, long increaseAmount) {
         final long balance = memorySegment.get(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_BALANCE_OFFSET);
-        memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_STAGED_AMOUNT_OFFSET, balance + increaseAmount);
+        memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_BALANCE_OFFSET, balance + increaseAmount);
     }
 
     public void commitBalance(long currentOffset) {
         final long stagedAmount = memorySegment.get(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_STAGED_AMOUNT_OFFSET);
         final long balance = memorySegment.get(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_BALANCE_OFFSET);
-        memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_STAGED_AMOUNT_OFFSET, balance + stagedAmount);
+        memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_BALANCE_OFFSET, balance + stagedAmount);
 
         final long count = memorySegment.get(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ENTRIES_COUNT_OFFSET);
         memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ENTRIES_COUNT_OFFSET, count + 1);
+
+        memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_STAGED_AMOUNT_OFFSET, 0L);
     }
 
     public void updateOrdinal(long currentOffset, long ordinal) {
@@ -665,7 +667,7 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
 
     public long ordinalForward(long offset) {
         final long ordinal = memorySegment.get(JAVA_LONG, offset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET);
-        final long nextOrdinal = nextOrdinal(ordinal);
+        final long nextOrdinal = nextTimestampBasedOrdinal(ordinal);
         memorySegment.set(JAVA_LONG, offset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET, nextOrdinal);
         return nextOrdinal;
     }

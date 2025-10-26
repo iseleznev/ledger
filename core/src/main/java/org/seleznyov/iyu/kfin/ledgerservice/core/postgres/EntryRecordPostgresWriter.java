@@ -28,12 +28,15 @@ public class EntryRecordPostgresWriter {
         FROM STDIN WITH (FORMAT BINARY)
         """;
 
+    private static final int TOTAL_SIZE_RESULTS_ARRAY_INDEX = 0;
+    private static final int ENTRIES_COUNT_RESULTS_ARRAY_INDEX = 1;
+
     private final LedgerConfiguration ledgerConfiguration;
     private final DataSource dataSource;
     private final int optimalChunkSize;// = 1024 * 1024;
     private final int optimalChunkRecordsCount;// = 1024 * 1024;
     private final byte[] reusableChunk;
-    private final long[] results = new long[2];
+    private final long[] sendResults = new long[2];
 //    private final long batchSlotOffset = 0;
 //    private final long batchRawSize = optimalChunkSize;
 //    private final byte[] reusableChunk = new byte[(int) batchRawSize];
@@ -69,7 +72,7 @@ public class EntryRecordPostgresWriter {
             final CopyIn copyIn = (CopyIn) copyOperation;
 
             // ✅ Отправляем данные оптимальными chunk'ами через sendCopyData
-            copyIteratively(memorySegment, copyIn, sourceOffset, writeSize, reusableChunk, results);
+            copyIteratively(memorySegment, copyIn, sourceOffset, writeSize, reusableChunk, sendResults);
             copyIn.flushCopy();
 
             // Завершаем COPY
@@ -79,20 +82,20 @@ public class EntryRecordPostgresWriter {
 
             final long sendTime = System.nanoTime() - startTime;
 //            final long entriesCount = ringBufferLayout.batchEntriesCount(batchSlotOffset);
-            updateMetrics(
-                sentResults[TOTAL_SIZE_RESULTS_ARRAY_INDEX],
-                sentResults[ENTRIES_COUNT_RESULTS_ARRAY_INDEX],
-                sendTime
-            );
+//            updateMetrics(
+//                sentResults[TOTAL_SIZE_RESULTS_ARRAY_INDEX],
+//                sentResults[ENTRIES_COUNT_RESULTS_ARRAY_INDEX],
+//                sendTime
+//            );
 
             final long totalTime = System.nanoTime() - startTime;
-            log.debug(
-                "Successfully sent {} entries via QueryExecutor in {}ms",
-                sentResults[TOTAL_SIZE_RESULTS_ARRAY_INDEX],
-                totalTime / 1_000_000
-            );
+//            log.debug(
+//                "Successfully sent {} entries via QueryExecutor in {}ms",
+//                sentResults[TOTAL_SIZE_RESULTS_ARRAY_INDEX],
+//                totalTime / 1_000_000
+//            );
 
-            return sentResults[TOTAL_SIZE_RESULTS_ARRAY_INDEX];
+            return sendResults[TOTAL_SIZE_RESULTS_ARRAY_INDEX];
 
 //        } catch (SQLException e) {
 //            long totalTime = System.nanoTime() - startTime;
@@ -101,13 +104,13 @@ public class EntryRecordPostgresWriter {
 //        }
         } catch (
             SQLException exception) {
-            totalErrors.incrementAndGet();
+//            totalErrors.incrementAndGet();
             long sendTime = System.nanoTime() - startTime;
             log.error("Error sending data via QueryExecutor after {}ms: {}",
                 sendTime / 1_000_000, exception.getMessage());
             throw new RuntimeException(exception);
         } catch (Exception exception) {
-            totalErrors.incrementAndGet();
+//            totalErrors.incrementAndGet();
             log.error("Unexpected error in direct send", exception);
             throw new RuntimeException("Direct send failed", exception);
         }
@@ -159,8 +162,8 @@ public class EntryRecordPostgresWriter {
 
         log.debug("Completed sending {} bytes in {} chunks", totalSize, (sent + optimalChunkSize - 1) / optimalChunkSize);
 
-        results[0] = totalSize;//calculateEntryCountFromSize(totalSize);
-        results[1] = entriesCount;
+        results[TOTAL_SIZE_RESULTS_ARRAY_INDEX] = totalSize;//calculateEntryCountFromSize(totalSize);
+        results[ENTRIES_COUNT_RESULTS_ARRAY_INDEX] = entriesCount;
     }
 
     /**
