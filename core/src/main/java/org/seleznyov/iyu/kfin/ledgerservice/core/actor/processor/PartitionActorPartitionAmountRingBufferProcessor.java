@@ -2,9 +2,12 @@ package org.seleznyov.iyu.kfin.ledgerservice.core.actor.processor;
 
 import org.seleznyov.iyu.kfin.ledgerservice.core.configuration.properties.LedgerConfiguration;
 import org.seleznyov.iyu.kfin.ledgerservice.core.hashtable.AccountPartitionHashTable;
+import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.SWSRRingBufferHandler;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.SimpleSWSRRingBufferHandler;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.processor.RingBufferProcessor;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.stamper.SnapshotRingBufferStamper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.lang.foreign.MemorySegment;
 import java.util.UUID;
@@ -15,9 +18,11 @@ import static org.seleznyov.iyu.kfin.ledgerservice.core.utils.PartitionUtils.par
 
 public class PartitionActorPartitionAmountRingBufferProcessor implements RingBufferProcessor {
 
+    private static final Logger log = LoggerFactory.getLogger(PartitionActorPartitionAmountRingBufferProcessor.class);
+
     private final SimpleSWSRRingBufferHandler partitionAmountRingBufferHandler;
     private final SnapshotRingBufferStamper snapshotRingBufferStamper;
-    private final SimpleSWSRRingBufferHandler snapshotRingBufferHandler;
+    private final SWSRRingBufferHandler snapshotRingBufferHandler;
     private final LedgerConfiguration ledgerConfiguration;
     private final AccountPartitionHashTable accountsPartitionHashTable;
     private final int actorPartitionId;
@@ -25,7 +30,7 @@ public class PartitionActorPartitionAmountRingBufferProcessor implements RingBuf
     public PartitionActorPartitionAmountRingBufferProcessor(
         SimpleSWSRRingBufferHandler partitionAmountRingBufferHandler,
         SnapshotRingBufferStamper snapshotRingBufferStamper,
-        SimpleSWSRRingBufferHandler snapshotRingBufferHandler,
+        SWSRRingBufferHandler snapshotRingBufferHandler,
         LedgerConfiguration ledgerConfiguration,
         AccountPartitionHashTable accountsPartitionHashTable,
         int actorPartitionId
@@ -71,12 +76,23 @@ public class PartitionActorPartitionAmountRingBufferProcessor implements RingBuf
                         accountTableOffset = accountsPartitionHashTable.put(accountId, 0, 0, 0);
                     } else {
                         accountsPartitionHashTable.increaseBalance(accountTableOffset, amount);
+                        final long updatedCount = accountsPartitionHashTable.increaseCount(accountTableOffset);
                         snapshotRingBufferStamper.accountOffset(accountTableOffset);
                         //TODO: при достижении времени или количества с последнего снэпшота
-                        snapshotRingBufferHandler.tryStampForward(
-                            snapshotRingBufferStamper,
-                            ledgerConfiguration.ringBuffer().snapshots().writeAttempts()
-                        );
+                        final long lastSnapshotCount = accountsPartitionHashTable.lastSnapshotCount(accountTableOffset);
+                        final long lastSnapshotNanos = accountsPartitionHashTable.lastSnapshotNanos(accountTableOffset);
+                        final long nanos = System.nanoTime();
+                        if (nanos - lastSnapshotNanos >= ledgerConfiguration.snapshot().minSnapshotIntervalMs() * 1_000_000L
+                            || updatedCount - lastSnapshotCount >= ledgerConfiguration.snapshot().minRecordsCount()
+                        ) {
+                            final boolean stamped = snapshotRingBufferHandler.tryStampForward(snapshotRingBufferStamper, walSequenceId, accountsPartitionHashTable.currentTableOrdinal(), ledgerConfiguration.ringBuffer().snapshots().writeAttempts());
+                            if (!stamped) {
+                                log.warn("Failed to stamp snapshot record to snapshot ring buffer due {} attempts", ledgerConfiguration.ringBuffer().snapshots().writeAttempts());
+                            } else {
+                                accountsPartitionHashTable.lastSnapshotCount(accountTableOffset, updatedCount);
+                                accountsPartitionHashTable.lastSnapshotNanos(accountTableOffset, nanos);
+                            }
+                        }
                     }
                 }
             }

@@ -73,8 +73,8 @@ public class SnapshotWriterRingBufferProcessor implements PipelineRingBufferProc
             availableSize = processSize;
         }
 
-        if (availableSize > ledgerConfiguration.snapshot().batchEntriesCount() * POSTGRES_SNAPSHOT_SIZE) {
-            availableSize = ledgerConfiguration.snapshot().batchEntriesCount() * POSTGRES_SNAPSHOT_SIZE;
+        if (availableSize > ledgerConfiguration.snapshot().batchRecordsCount() * POSTGRES_SNAPSHOT_SIZE) {
+            availableSize = ledgerConfiguration.snapshot().batchRecordsCount() * POSTGRES_SNAPSHOT_SIZE;
         }
 
         if (availableSize <= 0) {

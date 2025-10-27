@@ -1,11 +1,25 @@
 package org.seleznyov.iyu.kfin.ledgerservice.core.postgres;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.sql.SQLException;
 import java.util.concurrent.locks.LockSupport;
 
+/**
+ * Worker поток для PostgreSQL COPY operations.
+ *
+ * Lifecycle:
+ * 1. run() → initialize() PostgresWriter (if needed)
+ * 2. Event loop обрабатывает write operations
+ * 3. Shutdown → close() PostgresWriter
+ */
 public class PostgresWriteWorker implements Runnable {
+
+    private static final Logger log = LoggerFactory.getLogger(PostgresWriteWorker.class);
 
     private static final VarHandle STOPPED_VAR_HANDLE;
     private static final VarHandle WRITE_OFFSET_VAR_HANDLE;
@@ -81,25 +95,41 @@ public class PostgresWriteWorker implements Runnable {
 
     @Override
     public void run() {
-        int idleSpins = 0;
+        try {
+            // Initialize PostgresWriter (dedicated connection if needed)
+            postgresWriter.initialize();
+            log.info("PostgresWriteWorker initialized successfully");
 
-        while (!stopped) {
-            final long sourceOffset = (long) WRITE_OFFSET_VAR_HANDLE.getAcquire(this);
-            final int sourceBatchSize = (int) WRITE_SIZE_VAR_HANDLE.getAcquire(this);
-            if (this.processedOffset != sourceOffset) {
-                final long wroteSize = postgresWriter.write(memorySegment, sourceOffset, sourceBatchSize);
-                processedOffset = (sourceOffset + wroteSize) % arenaSize;
-//                this.processedOffset = sourceOffset + wroteSize;
-//                if (this.processedOffset >= arenaSize) {
-//                    this.processedOffset = this.processedOffset - arenaSize;
-//                }
-                if (this.processedOffset == (sourceOffset + sourceBatchSize) % arenaSize) {
-                    COMPLETE_VAR_HANDLE.setRelease(this, true);
+            int idleSpins = 0;
+
+            while (!stopped) {
+                final long sourceOffset = (long) WRITE_OFFSET_VAR_HANDLE.getAcquire(this);
+                final int sourceBatchSize = (int) WRITE_SIZE_VAR_HANDLE.getAcquire(this);
+
+                if (this.processedOffset != sourceOffset) {
+                    final long wroteSize = postgresWriter.write(memorySegment, sourceOffset, sourceBatchSize);
+                    processedOffset = (sourceOffset + wroteSize) % arenaSize;
+
+                    if (this.processedOffset == (sourceOffset + sourceBatchSize) % arenaSize) {
+                        COMPLETE_VAR_HANDLE.setRelease(this, true);
+                    }
+                    idleSpins = 0;
+                } else {
+                    idleSpins++;
+                    handleIdle(idleSpins);
                 }
-                idleSpins = 0;
-            } else {
-                idleSpins++;
-                handleIdle(idleSpins);
+            }
+
+        } catch (SQLException e) {
+            log.error("Failed to initialize PostgresWriter", e);
+            throw new RuntimeException("PostgresWriteWorker initialization failed", e);
+        } finally {
+            // Cleanup: close dedicated connection
+            try {
+                postgresWriter.close();
+                log.info("PostgresWriteWorker cleaned up successfully");
+            } catch (SQLException e) {
+                log.error("Failed to close PostgresWriter", e);
             }
         }
     }

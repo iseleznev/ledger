@@ -3,6 +3,10 @@ package org.seleznyov.iyu.kfin.ledgerservice.core.hashtable;
 import java.lang.foreign.MemorySegment;
 import java.util.UUID;
 
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.AccountPartitionHashTableConstants.HASH_TABLE_LAST_SNAPSHOT_ENTRIES_COUNT_OFFSET;
+import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.AccountPartitionHashTableConstants.HASH_TABLE_LAST_SNAPSHOT_NANOS_OFFSET;
+
 /**
  * Interface for account partition hash table implementations.
  * Provides offset-based operations on memory-mapped data structures using MemorySegment.
@@ -28,6 +32,14 @@ public interface AccountPartitionHashTable {
      * Set current table ordinal sequence
      */
     void currentTableOrdinal(long tableOrdinal);
+
+    void lastSnapshotCount(long currentOffset, long lastSnapshotCount);
+
+    long lastSnapshotCount(long currentOffset);
+
+    void lastSnapshotNanos(long currentOffset, long lastSnapshotNanos);
+
+    long lastSnapshotNanos(long currentOffset);
 
     /**
      * Increment and return current table ordinal sequence
@@ -88,6 +100,8 @@ public interface AccountPartitionHashTable {
      * Increase balance by delta at given offset
      */
     void increaseBalance(long currentOffset, long increaseAmount);
+
+    long increaseCount(long currentOffset);
 
     /**
      * Update ordinal at given offset

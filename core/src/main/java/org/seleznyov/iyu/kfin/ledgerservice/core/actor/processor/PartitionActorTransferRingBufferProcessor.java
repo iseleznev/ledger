@@ -27,7 +27,9 @@ public class PartitionActorTransferRingBufferProcessor implements RingBufferProc
 
 
     private final EntryRecordRingBufferStamper entryRecordStamper;
+    private final SnapshotRingBufferStamper snapshotStamper;
     private final SWSRRingBufferHandler entryRecordRingBufferHandler;
+    private final SWSRRingBufferHandler snapshotRingBufferHandler;
     private final AccountPartitionHashTable accountsPartitionHashTable;
     private final LedgerConfiguration ledgerConfiguration;
     private final int actorPartitionNumber;
@@ -35,12 +37,15 @@ public class PartitionActorTransferRingBufferProcessor implements RingBufferProc
     public PartitionActorTransferRingBufferProcessor(
         AccountPartitionHashTable accountPartitionHashTable,
         SWSRRingBufferHandler entryRecordRingBufferHandler,
+        SWSRRingBufferHandler snapshotRingBufferHandler,
         int actorPartitionNumber,
         LedgerConfiguration ledgerConfiguration
     ) {
         this.entryRecordRingBufferHandler = entryRecordRingBufferHandler;
         this.entryRecordStamper = new EntryRecordRingBufferStamper(this.entryRecordRingBufferHandler);
+        this.snapshotStamper = new SnapshotRingBufferStamper(accountPartitionHashTable);
         this.accountsPartitionHashTable = accountPartitionHashTable;
+        this.snapshotRingBufferHandler = snapshotRingBufferHandler;
         this.actorPartitionNumber = actorPartitionNumber;
         this.ledgerConfiguration = ledgerConfiguration;
     }
@@ -109,6 +114,8 @@ public class PartitionActorTransferRingBufferProcessor implements RingBufferProc
             }
             final long nextCurrentOrdinalOffset = accountsPartitionHashTable.currentTableOrdinalForward();
             accountsPartitionHashTable.ordinalForward(homeAccountTableOffset);
+            accountsPartitionHashTable.increaseBalance(homeAccountTableOffset, amount);
+            final long updatedCount = accountsPartitionHashTable.increaseCount(homeAccountTableOffset);
             accountsPartitionHashTable.increaseStagedAmount(homeAccountTableOffset, amount);
             accountsPartitionHashTable.updateAccountTableCurrentOrdinal(homeAccountTableOffset, nextCurrentOrdinalOffset);
             if (homeEntryType == DEBIT.shortFromEntryType()) {
@@ -148,6 +155,22 @@ public class PartitionActorTransferRingBufferProcessor implements RingBufferProc
                     throw new IllegalStateException(String.format("Failed to stamp entry record to WAL ring buffer after %d attempts", ledgerConfiguration.ringBuffer().actorTransferOperations().writeAttempts()));
                 }
             }
+
+            final long lastSnapshotCount = accountsPartitionHashTable.lastSnapshotCount(homeAccountTableOffset);
+            final long lastSnapshotNanos = accountsPartitionHashTable.lastSnapshotNanos(homeAccountTableOffset);
+            final long nanos = System.nanoTime();
+            if (nanos - lastSnapshotNanos >= ledgerConfiguration.snapshot().minSnapshotIntervalMs() * 1_000_000L
+                || updatedCount - lastSnapshotCount >= ledgerConfiguration.snapshot().minRecordsCount()
+            ) {
+                final boolean stamped = snapshotRingBufferHandler.tryStampForward(snapshotStamper, walSequenceId, accountsPartitionHashTable.currentTableOrdinal(), ledgerConfiguration.ringBuffer().snapshots().writeAttempts());
+                if (!stamped) {
+                    log.warn("Failed to stamp snapshot record to snapshot ring buffer due {} attempts", ledgerConfiguration.ringBuffer().snapshots().writeAttempts());
+                } else {
+                    accountsPartitionHashTable.lastSnapshotCount(homeAccountTableOffset, updatedCount);
+                    accountsPartitionHashTable.lastSnapshotNanos(homeAccountTableOffset, nanos);
+                }
+            }
+
             recordsLeft--;
         }
         return availableSize;

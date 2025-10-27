@@ -517,6 +517,22 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
         memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_STAGED_AMOUNT_OFFSET, stagedAmount + increaseStagedAmount);
     }
 
+    public void lastSnapshotCount(long currentOffset, long lastSnapshotCount) {
+        memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_LAST_SNAPSHOT_ENTRIES_COUNT_OFFSET, lastSnapshotCount);
+    }
+
+    public long lastSnapshotCount(long currentOffset) {
+        return memorySegment.get(JAVA_LONG, currentOffset + HASH_TABLE_LAST_SNAPSHOT_ENTRIES_COUNT_OFFSET);
+    }
+
+    public void lastSnapshotNanos(long currentOffset, long lastSnapshotNanos) {
+        memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_LAST_SNAPSHOT_NANOS_OFFSET, lastSnapshotNanos);
+    }
+
+    public long lastSnapshotNanos(long currentOffset) {
+        return memorySegment.get(JAVA_LONG, currentOffset + HASH_TABLE_LAST_SNAPSHOT_NANOS_OFFSET);
+    }
+
     public long getStagedAmount(long currentOffset) {
         return memorySegment.get(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_STAGED_AMOUNT_OFFSET);
     }
@@ -543,6 +559,12 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
 
     public void updateOrdinal(long currentOffset, long ordinal) {
         memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET, ordinal);
+    }
+
+    public long increaseCount(long currentOffset) {
+        final long count = memorySegment.get(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ENTRIES_COUNT_OFFSET) + 1;
+        memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ENTRIES_COUNT_OFFSET, count);
+        return count;
     }
 
     public void updateCount(long currentOffset, long count) {

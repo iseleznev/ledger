@@ -1,9 +1,11 @@
 package org.seleznyov.iyu.kfin.ledgerservice.core.actor;
 
+import com.zaxxer.hikari.HikariDataSource;
 import org.seleznyov.iyu.kfin.ledgerservice.core.actor.processor.*;
 import org.seleznyov.iyu.kfin.ledgerservice.core.configuration.properties.LedgerConfiguration;
 import org.seleznyov.iyu.kfin.ledgerservice.core.hashtable.AccountPartitionHashTable;
 import org.seleznyov.iyu.kfin.ledgerservice.core.hashtable.AccountPartitionLazyResizeHashTable;
+import org.seleznyov.iyu.kfin.ledgerservice.core.postgres.PostgresWriteWorker;
 import org.seleznyov.iyu.kfin.ledgerservice.core.postgres.PostgresWriter;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.eventloop.PipelineSWSRRingBufferWorker;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.eventloop.SWSRRingBufferWorker;
@@ -70,13 +72,14 @@ public class PartitionHolder {
     private Arena pipelineEntryRecordPartitionChunkRingBufferArena;
     private Arena pipelineSnapshotPartitionChunkRingBufferArena;
     private Arena accountsPartitionHashTableArena;
+    private Arena postgresWorkerPartitionArena;
 
     // Ring Buffers
     private SimpleSWSRRingBufferHandler transferOperationActorRingBufferHandler;
     private MWSRRingBufferHandler commitConfirmRingBufferHandler;
     private SimpleSWSRRingBufferHandler externalPartitionAmountRingBufferHandler;
     private SWSRRingBufferHandler entryRecordRingBufferHandler;
-    private SimpleSWSRRingBufferHandler snapshotRingBufferHandler;
+    private SWSRRingBufferHandler snapshotRingBufferHandler;
     private SnapshotRingBufferStamper snapshotRingBufferStamper;
     private PipelineSWSRRingBufferHandler pipelineEntryRecordPartitionChunkRingBufferHandler;
     private PipelineSWSRRingBufferHandler pipelineSnapshotPartitionChunkRingBufferHandler;
@@ -138,6 +141,7 @@ public class PartitionHolder {
         commitConfirmRingBufferArena = Arena.ofShared();
         externalPartitionAmountRingBufferArena = Arena.ofShared();
         snapshotRingBufferArena = Arena.ofShared();
+        postgresWorkerPartitionArena = Arena.ofShared();
 
         log.debug("Partition {}: Created 7 arenas", partitionNumber);
     }
@@ -164,7 +168,7 @@ public class PartitionHolder {
             entryRecordRingBufferArena
         );
 
-        this.snapshotRingBufferHandler = simpleSWSRRingBufferHandler(
+        this.snapshotRingBufferHandler = swsrRingBufferHandler(
             ledgerConfiguration.ringBuffer().snapshots().recordsCount(),
             POSTGRES_SNAPSHOT_SIZE,
             snapshotRingBufferArena
@@ -180,6 +184,7 @@ public class PartitionHolder {
             new PartitionActorTransferRingBufferProcessor(
                 accountsPartitionHashTable,
                 entryRecordRingBufferHandler,
+                snapshotRingBufferHandler,
                 partitionNumber,
                 ledgerConfiguration
             ),
@@ -201,7 +206,7 @@ public class PartitionHolder {
         return this.actorWorker;
     }
 
-    private void unsafeInitializeWorkers() {
+    private void unsafeInitializeWorkers(HikariDataSource dataSource) {
         final PartitionActorWorker actorWorker = unsafeInitializeActorWorker();
         final PipelineSWSRRingBufferHandler[] handlers = new PipelineSWSRRingBufferHandler[ledgerConfiguration.ringBuffer().wal().writeAttempts()];
         for (int i = 0; i < handlers.length; i++) {
@@ -252,20 +257,34 @@ public class PartitionHolder {
                 )
             );
             eventLoopByPartitionProcessor.ringBufferHandler(partitionNumber, externalPartitionAmountRingBufferHandler);
+            final PostgresWriteWorker[] writeWorkers = new PostgresWriteWorker[ledgerConfiguration.postgres().workerThreadsCount()];
+            final PostgresWriter postgresWriter = new PostgresWriter(
+                ledgerConfiguration,
+                dataSource,
+                """
+                    COPY ledger.entry_records
+                    (id, account_id, transaction_id, entry_type, amount,
+                     created_at_millis, operation_date_epoch_day, idempotency_key,
+                     currency_code, entry_ordinal)
+                    FROM STDIN WITH (FORMAT BINARY)
+                    """,
+                true
+            );
+
+            for (int j = 0; j < writeWorkers.length; j++) {
+                writeWorkers[j] = new PostgresWriteWorker(
+                    pipelineEntryRecordPartitionChunkRingBufferHandler.memorySegment(),
+                    postgresWriter,
+                    (long) ledgerConfiguration.postgres().batchRecordsCount() * POSTGRES_ENTRY_RECORD_SIZE,
+                    ledgerConfiguration.postgres().maxIdleSpins(),
+                    ledgerConfiguration.postgres().parkNanos()
+                );
+            }
             final PostgresRingBufferProcessor entryRecordPostgresRingBufferProcessor = new PostgresRingBufferProcessor(
                 ledgerConfiguration,
-                new PostgresWriter(
-                    ledgerConfiguration,
-                    dataSource,
-                    """
-        COPY ledger.entry_records
-        (id, account_id, transaction_id, entry_type, amount,
-         created_at_millis, operation_date_epoch_day, idempotency_key,
-         currency_code, entry_ordinal)
-        FROM STDIN WITH (FORMAT BINARY)
-        """
-                ),
+                postgresWriter,
                 walWriterProcessor,
+                writeWorkers,
                 POSTGRES_ENTRY_RECORD_SIZE
             );
 
@@ -278,19 +297,33 @@ public class PartitionHolder {
                 0
             );
 
+            final PostgresWriter snapshotPostgresWriter = new PostgresWriter(
+                ledgerConfiguration,
+                dataSource,
+                """
+                    COPY ledger.entries_snapshots
+                    (balance, id, created_at, operation_date,
+                     account_id, currency_code, snapshot_ordinal, last_entry_record_ordinal)
+                    FROM STDIN WITH (FORMAT BINARY)
+                    """,
+                true
+            );
+
+            final PostgresWriteWorker[] snapshotWriteWorkers = new PostgresWriteWorker[ledgerConfiguration.snapshot().workerThreadsCount()];
+            for (int j = 0; j < snapshotWriteWorkers.length; j++) {
+                snapshotWriteWorkers[j] = new PostgresWriteWorker(
+                    pipelineSnapshotPartitionChunkRingBufferHandler.memorySegment(),
+                    snapshotPostgresWriter,
+                    (long) ledgerConfiguration.snapshot().batchRecordsCount() * POSTGRES_SNAPSHOT_SIZE,
+                    ledgerConfiguration.postgres().maxIdleSpins(),
+                    ledgerConfiguration.postgres().parkNanos()
+                );
+            }
             final PostgresRingBufferProcessor snapshotPostgresRingBufferProcessor = new PostgresRingBufferProcessor(
                 ledgerConfiguration,
-                new PostgresWriter(
-                    ledgerConfiguration,
-                    dataSource,
-                    """
-        COPY ledger.entries_snapshots
-        (balance, id, created_at, operation_date,
-         account_id, currency_code, snapshot_ordinal, last_entry_record_ordinal)
-        FROM STDIN WITH (FORMAT BINARY)
-        """
-                ),
+                snapshotPostgresWriter,
                 snapshotWriterProcessor,
+                snapshotWriteWorkers,
                 POSTGRES_SNAPSHOT_SIZE
             );
             final PipelineSWSRRingBufferWorker snapshotProcessingWorker = new PipelineSWSRRingBufferWorker(
@@ -311,6 +344,7 @@ public class PartitionHolder {
             new PartitionActorTransferRingBufferProcessor(
                 accountsPartitionHashTable,
                 entryRecordRingBufferHandler,
+                snapshotRingBufferHandler,
                 partitionNumber,
                 ledgerConfiguration
             ),
