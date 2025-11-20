@@ -59,4 +59,19 @@ public class InterPartitionAmountsRingBufferStamper implements RingBufferStamper
     public long stampRecordSize() {
         return COMMIT_CONFIRM_SIZE;
     }
+
+    @Override
+    public void setLongValue(long value) {
+        throw new UnsupportedOperationException("Not supported for inter partition amounts ring buffer stamper.");
+    }
+
+    @Override
+    public void sourceOffset(long offset) {
+        throw new UnsupportedOperationException("Not supported for inter partition amounts ring buffer stamper.");
+    }
+
+    @Override
+    public void sourceMemorySegment(MemorySegment sourceMemorySegment) {
+        throw new UnsupportedOperationException("Not supported for inter partition amounts ring buffer stamper.");
+    }
 }

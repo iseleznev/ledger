@@ -29,6 +29,14 @@ public interface AccountPartitionHashTable {
      */
     void currentTableOrdinal(long tableOrdinal);
 
+    void lastSnapshotCount(long currentOffset, long lastSnapshotCount);
+
+    long lastSnapshotCount(long currentOffset);
+
+    void lastSnapshotNanos(long currentOffset, long lastSnapshotNanos);
+
+    long lastSnapshotNanos(long currentOffset);
+
     /**
      * Increment and return current table ordinal sequence
      */
@@ -48,14 +56,20 @@ public interface AccountPartitionHashTable {
      * Put account with all fields into hash table
      * @return memory offset of the account entry
      */
-    long put(UUID key, long balance, long ordinal, long count);
+    long put(UUID accountId, long balance, UUID entryRecordId, long ordinal, long count);
+
+    /**
+     * Put account with all fields into hash table (using entry record ID parts)
+     * @return memory offset of the account entry
+     */
+    long put(UUID accountId, long balance, long entryRecordIdMsb, long entryRecordIdLsb, long ordinal, long count);
 
     long put(UUID accountId);
 
     /**
      * Update account fields at given offset
      */
-    void update(long currentOffset, long balance, long ordinal, long count);
+    void update(long currentOffset, long balance, long entryRecordIdMsb, long entryRecordIdLsb, long ordinal, long count);
 
     /**
      * Update current ordinal sequence at given offset
@@ -89,6 +103,8 @@ public interface AccountPartitionHashTable {
      */
     void increaseBalance(long currentOffset, long increaseAmount);
 
+    long increaseCount(long currentOffset);
+
     /**
      * Update ordinal at given offset
      */
@@ -98,6 +114,26 @@ public interface AccountPartitionHashTable {
      * Update count at given offset
      */
     void updateCount(long currentOffset, long count);
+
+    /**
+     * Update entry record ID at given offset (using MSB and LSB parts)
+     */
+    void updateEntryRecordId(long currentOffset, long entryRecordIdMsb, long entryRecordIdLsb);
+
+    /**
+     * Update entry record ID and ordinal at given offset (using MSB and LSB parts)
+     */
+    void updateEntryRecordIdWithOrdinal(long currentOffset, long entryRecordIdMsb, long entryRecordIdLsb, long ordinal);
+
+    /**
+     * Update entry record ID at given offset
+     */
+    void updateEntryRecordId(long currentOffset, UUID entryRecordId);
+
+    /**
+     * Update entry record ID and ordinal at given offset
+     */
+    void updateEntryRecordId(long currentOffset, UUID entryRecordId, long ordinal);
 
     /**
      * Get memory offset for account key
@@ -132,12 +168,30 @@ public interface AccountPartitionHashTable {
      */
     long getOrdinal(long offset);
 
+    /**
+     * Get entry record ID at given offset
+     * @return entry record ID UUID
+     */
+    UUID getEntryRecordId(long offset);
+
+    /**
+     * Get entry record ID MSB (most significant bits) at given offset
+     */
+    long getEntryRecordIdMsb(long offset);
+
+    /**
+     * Get entry record ID LSB (least significant bits) at given offset
+     */
+    long getEntryRecordIdLsb(long offset);
+
     long getAccountTableOrdinal(long offset);
 
     /**
      * Increment and return ordinal at given offset
      */
     long ordinalForward(long offset);
+
+    UUID entryRecordIdForward(long offset);
 
     /**
      * Get count for account key

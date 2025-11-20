@@ -4,12 +4,13 @@ import org.seleznyov.iyu.kfin.ledgerservice.core.configuration.properties.Ledger
 import org.seleznyov.iyu.kfin.ledgerservice.core.constants.PostgresConstants;
 import org.seleznyov.iyu.kfin.ledgerservice.core.postgres.PostgresWriteWorker;
 import org.seleznyov.iyu.kfin.ledgerservice.core.postgres.PostgresWriter;
+import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.RingBufferHandler;
 
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 
-public class PostgresRingBufferProcessor implements PipelineRingBufferProcessor {
+public class PostgresRingBufferProcessor implements RingBufferProcessor, PipelineRingBufferProcessor {
 
     private static final int BEFORE_BATCH_OPERATION_GAP = PostgresConstants.POSTGRES_HEADER_SIZE;
 
@@ -27,7 +28,7 @@ public class PostgresRingBufferProcessor implements PipelineRingBufferProcessor 
 
     private final LedgerConfiguration ledgerConfiguration;
     private final PostgresWriter postgresWriter;
-    private final PipelineRingBufferProcessor walProcessor;
+    private final RingBufferProcessor walProcessor;
     private final PostgresWriteWorker[] writeWorkers;
     private final int recordSize;
     private long processOffset;
@@ -37,7 +38,7 @@ public class PostgresRingBufferProcessor implements PipelineRingBufferProcessor 
     public PostgresRingBufferProcessor(
         LedgerConfiguration ledgerConfiguration,
         PostgresWriter postgresWriter,
-        PipelineRingBufferProcessor walProcessor,
+        RingBufferProcessor walProcessor,
         PostgresWriteWorker[] writeWorkers,
         int recordSize
     ) {
@@ -63,31 +64,38 @@ public class PostgresRingBufferProcessor implements PipelineRingBufferProcessor 
     }
 
     @Override
-    public int beforeBatchOperationGap() {
+    public int beforeBatchProcessGap() {
         return BEFORE_BATCH_OPERATION_GAP;
     }
 
     @Override
-    public long pipelineProcessOffset() {
+    public long processOffset() {
         return (long) PROCESS_OFFSET_VAR_HANDLE.getAcquire(this);
     }
 
     @Override
+    public void processOffset(long processOffset) {
+        PROCESS_OFFSET_VAR_HANDLE.setRelease(this, processOffset);
+    }
+
+    @Override
     public long process(
-        MemorySegment memorySegment,
-        long arenaSize,
+        MemorySegment processMemorySegment,
+        RingBufferHandler targetRingBufferHandler,
+        long processOffset,
         long stampOffset,
         int processSize,
         long walSequenceId,
         long stateSequenceId
     ) {
-        long halfArenaSize = arenaSize >> 1;
+        final long sourceMemorySegmentSize = processMemorySegment.byteSize();
+        long halfArenaSize = sourceMemorySegmentSize >> 1;
         int availableBeforeStampOffsetSize;
-        long dependencyProcessOffset = walProcessor.pipelineProcessOffset();
+        long dependencyProcessOffset = walProcessor.processOffset();
         if (processOffset > stampOffset) {
             availableBeforeStampOffsetSize = processOffset < halfArenaSize
                 ? (int) (halfArenaSize - processOffset)
-                : (int) (arenaSize - processOffset);
+                : (int) (sourceMemorySegmentSize - processOffset);
         } else if (stampOffset > processOffset) {
             availableBeforeStampOffsetSize = (int) (stampOffset - processOffset);
         } else {
@@ -99,7 +107,7 @@ public class PostgresRingBufferProcessor implements PipelineRingBufferProcessor 
         if (processOffset > dependencyProcessOffset) {
             availableSize = processOffset < halfArenaSize
                 ? (int) (halfArenaSize - processOffset)
-                : (int) (arenaSize - processOffset);
+                : (int) (sourceMemorySegmentSize - processOffset);
         } else if (dependencyProcessOffset > processOffset) {
             availableSize = (int) (dependencyProcessOffset - processOffset);
         } else {
@@ -113,9 +121,6 @@ public class PostgresRingBufferProcessor implements PipelineRingBufferProcessor 
         if (availableSize < recordSize) {
             availableSize = 0;
         }
-//        if (availableSize > processSize) {
-//            availableSize = processSize;
-//        }
 
         if (availableSize <= 0) {
             return availableSize;
@@ -140,13 +145,13 @@ public class PostgresRingBufferProcessor implements PipelineRingBufferProcessor 
         }
 
         final long totalWritten = postgresWriter.write(
-            memorySegment,
+            processMemorySegment,
             processOffset,
             availableSize
         );
 
         long nextProcessOffset = processOffset + totalWritten;
-        if (nextProcessOffset >= arenaSize) {
+        if (nextProcessOffset >= sourceMemorySegmentSize) {
             nextProcessOffset = 0;
         }
 
@@ -155,4 +160,3 @@ public class PostgresRingBufferProcessor implements PipelineRingBufferProcessor 
         return totalWritten;
     }
 }
-// Алексей Иванов Золото бунта

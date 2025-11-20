@@ -1,12 +1,24 @@
 package org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.processor;
 
+import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.RingBufferHandler;
+
 import java.lang.foreign.MemorySegment;
 
 public interface RingBufferProcessor {
 
     long processOffset();
 
-    int beforeBatchOperationGap();
+    void processOffset(long processOffset);
 
-    long process(MemorySegment memorySegment, long processOffset, long processSize, long walSequenceId, long stateSequenceId);
+    int beforeBatchProcessGap();
+
+    long process(
+        MemorySegment processMemorySegment,
+        RingBufferHandler targetRingBufferHandler,
+        long processOffset,
+        long stampOffset,
+        int processSize,
+        long walSequenceId,
+        long stateSequenceId
+    );
 }

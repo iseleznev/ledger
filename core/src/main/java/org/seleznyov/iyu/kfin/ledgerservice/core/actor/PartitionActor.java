@@ -5,7 +5,6 @@ import org.seleznyov.iyu.kfin.ledgerservice.core.actor.processor.PartitionActorP
 import org.seleznyov.iyu.kfin.ledgerservice.core.actor.processor.PartitionActorTransferRingBufferProcessor;
 import org.seleznyov.iyu.kfin.ledgerservice.core.configuration.properties.LedgerConfiguration;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.MWSRRingBufferHandler;
-import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.SimpleSWSRRingBufferHandler;
 import org.seleznyov.iyu.kfin.ledgerservice.core.utils.OrdinalUtils;
 
 import java.util.UUID;

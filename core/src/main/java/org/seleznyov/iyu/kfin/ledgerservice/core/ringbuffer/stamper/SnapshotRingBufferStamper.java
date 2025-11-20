@@ -14,7 +14,7 @@ import static org.seleznyov.iyu.kfin.ledgerservice.core.utils.Uuid7Utils.nextUui
 
 public class SnapshotRingBufferStamper implements RingBufferStamper {
 
-    private final MemorySegment hashTableMemorySegment;
+    private MemorySegment hashTableMemorySegment;
     private long accountOffset;
 
 
@@ -22,8 +22,19 @@ public class SnapshotRingBufferStamper implements RingBufferStamper {
         this.hashTableMemorySegment = partitionHashTable.memorySegment();
     }
 
-    public void accountOffset(long offset) {
+    @Override
+    public void sourceOffset(long offset) {
         this.accountOffset = offset;
+    }
+
+    @Override
+    public void setLongValue(long value) {
+        throw new UnsupportedOperationException("Not supported for snapshot ring buffer stamper.");
+    }
+
+    @Override
+    public void sourceMemorySegment(MemorySegment sourceMemorySegment) {
+        this.hashTableMemorySegment = sourceMemorySegment;
     }
 
     @Override

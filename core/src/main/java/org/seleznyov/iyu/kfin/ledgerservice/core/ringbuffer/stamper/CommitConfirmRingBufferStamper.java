@@ -9,10 +9,6 @@ public class CommitConfirmRingBufferStamper implements RingBufferStamper {
 
     private long snapshotSequenceId;
 
-    public void snapshotSequenceId(long snapshotSequenceId) {
-        this.snapshotSequenceId = snapshotSequenceId;
-    }
-
     @Override
     public void stamp(MemorySegment memorySegment, long stampOffset, long availableSize, long walSequenceId, long stateSequenceId) {
         if (availableSize < POSTGRES_ENTRY_RECORD_SIZE) {
@@ -28,5 +24,20 @@ public class CommitConfirmRingBufferStamper implements RingBufferStamper {
     @Override
     public long stampRecordSize() {
         return COMMIT_CONFIRM_SIZE;
+    }
+
+    @Override
+    public void setLongValue(long value) {
+        this.snapshotSequenceId = value;
+    }
+
+    @Override
+    public void sourceOffset(long offset) {
+        throw new UnsupportedOperationException("Not supported for commit confirm ring buffer stamper.");
+    }
+
+    @Override
+    public void sourceMemorySegment(MemorySegment sourceMemorySegment) {
+        throw new UnsupportedOperationException("Not supported for commit confirm ring buffer stamper.");
     }
 }

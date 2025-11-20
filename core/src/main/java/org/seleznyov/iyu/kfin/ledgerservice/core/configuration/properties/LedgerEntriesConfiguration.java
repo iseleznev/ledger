@@ -6,7 +6,12 @@ public record LedgerEntriesConfiguration(
     boolean halfBatchBarrier,
     int entryRecordsCountToSnapshot,
     int millisToSnapshot,
-    int workerBoundedQueueSize
+    int workerBoundedQueueSize,
+    int maxIdleSpins,
+    long parkNanos,
+    // Metrics collection configuration
+    int metricsCollectionIterations,  // Собирать метрики каждые N итераций (0 = отключить)
+    long metricsCollectionIntervalNanos  // Минимальный интервал между сбором метрик в наносекундах
 ) {
 
 }

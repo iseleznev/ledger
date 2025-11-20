@@ -19,7 +19,7 @@ import static org.seleznyov.iyu.kfin.ledgerservice.core.utils.Uuid7Utils.nextUui
 
 public class EntryRecordRingBufferStamper implements RingBufferStamper {
 
-    private final MemorySegment transferRingBufferMemorySegment;
+    private MemorySegment transferRingBufferMemorySegment;
     private long transferOffset;
     private long debitAccountEntryRecordOrdinal;
     private long creditAccountEntryRecordOrdinal;
@@ -27,10 +27,6 @@ public class EntryRecordRingBufferStamper implements RingBufferStamper {
 
     public EntryRecordRingBufferStamper(SWSRRingBufferHandler transactionRingBuffer) {
         this.transferRingBufferMemorySegment = transactionRingBuffer.memorySegment();
-    }
-
-    public void transactionOffset(long offset) {
-        this.transferOffset = offset;
     }
 
     @Override
@@ -59,6 +55,21 @@ public class EntryRecordRingBufferStamper implements RingBufferStamper {
     @Override
     public long stampRecordSize() {
         return TRANSFER_OPERATION_SIZE;
+    }
+
+    @Override
+    public void setLongValue(long value) {
+        throw new UnsupportedOperationException("Not supported for entry record ring buffer stamper.");
+    }
+
+    @Override
+    public void sourceOffset(long offset) {
+        this.transferOffset = offset;
+    }
+
+    @Override
+    public void sourceMemorySegment(MemorySegment sourceMemorySegment) {
+        this.transferRingBufferMemorySegment = sourceMemorySegment;
     }
 
     public void creditAccountEntryRecordOrdinal(long creditAccountEntryRecordOrdinal) {

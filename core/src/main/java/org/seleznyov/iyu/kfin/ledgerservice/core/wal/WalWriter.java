@@ -18,6 +18,7 @@ import java.time.format.DateTimeFormatter;
 
 import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.CommonConstants.CPU_CACHE_LINE_SIZE;
 import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.EntryRecordOffsetConstants.POSTGRES_ENTRY_RECORD_SIZE;
+import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.WalConstants.*;
 
 public class WalWriter {
 
@@ -38,33 +39,6 @@ public class WalWriter {
 //        }
 //    }
 
-    private static final long WAL_MAGIC_PREFIX = 0x4C4447522D57414CL;//"LDGR-WAL""
-
-    private static final long WAL_MAGIC_PREFIX_OFFSET = 0;
-    private static final ValueLayout.OfLong WAL_MAGIC_TYPE = ValueLayout.JAVA_LONG;
-
-    private static final long WAL_SEQUENCE_ID_OFFSET = WAL_MAGIC_PREFIX_OFFSET + WAL_MAGIC_TYPE.byteSize();
-    private static final ValueLayout.OfLong WAL_SEQUENCE_ID_TYPE = ValueLayout.JAVA_LONG;
-
-    private static final long ENTRY_RECORD_SIZE_OFFSET = WAL_SEQUENCE_ID_OFFSET + WAL_SEQUENCE_ID_TYPE.byteSize();
-    private static final ValueLayout.OfLong ENTRY_RECORD_SIZE_TYPE = ValueLayout.JAVA_LONG;
-
-    private static final long WAL_BATCH_ENTRIES_COUNT_OFFSET = ENTRY_RECORD_SIZE_OFFSET + ENTRY_RECORD_SIZE_TYPE.byteSize();
-    private static final ValueLayout.OfLong WAL_BATCH_ENTRIES_COUNT_TYPE = ValueLayout.JAVA_LONG;
-
-    private static final long HEADER_RAW_SIZE = WAL_BATCH_ENTRIES_COUNT_OFFSET + WAL_BATCH_ENTRIES_COUNT_TYPE.byteSize();
-    private static final long HEADER_SIZE = (HEADER_RAW_SIZE + CPU_CACHE_LINE_SIZE - 1) & -CPU_CACHE_LINE_SIZE;
-    private static final byte[] HEADER_PADDING = new byte[64 - (int) HEADER_SIZE];
-
-    private static final long CHECKPOINT_SEQUENCE_ID_OFFSET = 0;
-    private static final ValueLayout.OfLong CHECKPOINT_SEQUENCE_ID_TYPE = ValueLayout.JAVA_LONG;
-
-    private static final long CHECKPOINT_WAL_FILE_SIZE_OFFSET = CHECKPOINT_SEQUENCE_ID_OFFSET + CHECKPOINT_SEQUENCE_ID_TYPE.byteSize();
-    private static final ValueLayout.OfLong CHECKPOINT_WAL_FILE_SIZE_TYPE = ValueLayout.JAVA_LONG;
-
-    private static final long CHECKPOINT_RAW_SIZE = CHECKPOINT_WAL_FILE_SIZE_OFFSET + CHECKPOINT_WAL_FILE_SIZE_TYPE.byteSize();
-    private static final long CHECKPOINT_SIZE = (CHECKPOINT_RAW_SIZE + CPU_CACHE_LINE_SIZE - 1) & -CPU_CACHE_LINE_SIZE;
-    private static final byte[] CHECKPOINT_PADDING = new byte[64 - (int) CHECKPOINT_SIZE];
 
     private final Path walDirectory;
     private final int partitionNumber;
@@ -134,7 +108,7 @@ public class WalWriter {
     }
 
     private String newCheckpointFilename(String newFilename) {
-        return newFilename + "_checkpoint.dat";
+        return newFilename + ".chk";
     }
 
     private void closeFileChannel() {
@@ -163,12 +137,12 @@ public class WalWriter {
 
             writeBuffer.clear();
 
-            if (fileOffset + batchSize + HEADER_SIZE <= maxFileSize) {
+            if (fileOffset + batchSize + WAL_HEADER_SIZE <= maxFileSize) {
                 writeBuffer.putLong(WAL_MAGIC_PREFIX);
                 writeBuffer.putLong(walSequenceId);
                 writeBuffer.putLong(POSTGRES_ENTRY_RECORD_SIZE);
                 writeBuffer.putLong(batchSize / POSTGRES_ENTRY_RECORD_SIZE);
-                writeBuffer.put(HEADER_PADDING);
+                writeBuffer.put(WAL_HEADER_PADDING);
                 writeBuffer.flip();
 
                 final MemorySegment batchMemorySegment = ringBufferMemorySegment.asSlice(batchOffset, batchSize);
@@ -184,7 +158,7 @@ public class WalWriter {
                 writeBuffer.clear();
                 writeBuffer.putLong(walSequenceId);
                 writeBuffer.putLong(fileOffset);
-                writeBuffer.put(CHECKPOINT_PADDING);
+                writeBuffer.put(WAL_CHECKPOINT_PADDING);
                 writeBuffer.flip();
 
                 while (writeBuffer.hasRemaining()) {
@@ -195,7 +169,7 @@ public class WalWriter {
 
             } else {
                 // Multiple writes для больших batches
-                long totalWritten = 0;
+                long walTotalWritten = 0;
                 long offset = batchOffset;
 
                 writeBuffer.clear();
@@ -203,7 +177,7 @@ public class WalWriter {
                 writeBuffer.putLong(walSequenceId);
                 writeBuffer.putLong(POSTGRES_ENTRY_RECORD_SIZE);
                 writeBuffer.putLong(batchSize / POSTGRES_ENTRY_RECORD_SIZE);
-                writeBuffer.put(HEADER_PADDING);
+                writeBuffer.put(WAL_HEADER_PADDING);
 
                 while (offset < batchOffset + batchSize) {
                     int chunkSize = ledgerConfiguration.wal().writeFileBufferSize() < batchSize
@@ -217,7 +191,7 @@ public class WalWriter {
                     writeBuffer.flip();
 
                     while (writeBuffer.hasRemaining()) {
-                        totalWritten += walFileChannel.write(writeBuffer);
+                        walTotalWritten += walFileChannel.write(writeBuffer);
                     }
 
                     writeBuffer.clear();
@@ -227,10 +201,17 @@ public class WalWriter {
                 writeBuffer.clear();
                 writeBuffer.putLong(walSequenceId);
                 writeBuffer.putLong(fileOffset);
-                writeBuffer.put(CHECKPOINT_PADDING);
+                writeBuffer.put(WAL_CHECKPOINT_PADDING);
                 writeBuffer.flip();
 
-                return totalWritten;
+                long checkpointTotalWritten = 0;
+                while (writeBuffer.hasRemaining()) {
+                    checkpointTotalWritten += checkpointFileChannel.write(writeBuffer);
+                }
+
+                walFileOffset += walTotalWritten;
+
+                return walTotalWritten;
             }
         } catch (IOException exception) {
             log.error("Error writing batch to file", exception);

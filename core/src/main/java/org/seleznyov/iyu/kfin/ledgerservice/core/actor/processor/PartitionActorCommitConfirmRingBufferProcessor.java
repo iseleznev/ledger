@@ -2,14 +2,13 @@ package org.seleznyov.iyu.kfin.ledgerservice.core.actor.processor;
 
 import org.seleznyov.iyu.kfin.ledgerservice.core.configuration.properties.LedgerConfiguration;
 import org.seleznyov.iyu.kfin.ledgerservice.core.hashtable.AccountPartitionHashTable;
-import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.processor.RingBufferProcessor;
 
 import java.lang.foreign.MemorySegment;
 
 import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.CommitConfirmOffsetConstants.COMMIT_CONFIRM_PARTITION_HASH_TABLE_COMMIT_ORDINAL_OFFSET;
 import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.CommitConfirmOffsetConstants.COMMIT_CONFIRM_PARTITION_HASH_TABLE_COMMIT_ORDINAL_TYPE;
 
-public class PartitionActorCommitConfirmRingBufferProcessor implements RingBufferProcessor {
+public class PartitionActorCommitConfirmRingBufferProcessor implements SequenceIdRingBufferProcessor {
 
     private final LedgerConfiguration ledgerConfiguration;
     private final AccountPartitionHashTable accountsPartitionHashTable;
@@ -28,7 +27,7 @@ public class PartitionActorCommitConfirmRingBufferProcessor implements RingBuffe
     }
 
     @Override
-    public int beforeBatchOperationGap() {
+    public int beforeBatchProcessGap() {
         return 0;
     }
 

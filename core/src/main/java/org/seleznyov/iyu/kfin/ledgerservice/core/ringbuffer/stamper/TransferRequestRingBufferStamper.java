@@ -27,6 +27,21 @@ public class TransferRequestRingBufferStamper implements RingBufferStamper {
     }
 
     @Override
+    public void setLongValue(long value) {
+        throw new UnsupportedOperationException("Not supported for transfer request ring buffer stamper.");
+    }
+
+    @Override
+    public void sourceOffset(long offset) {
+        throw new UnsupportedOperationException("Not supported for transfer request ring buffer stamper.");
+    }
+
+    @Override
+    public void sourceMemorySegment(MemorySegment sourceMemorySegment) {
+        throw new UnsupportedOperationException("Not supported for transfer request ring buffer stamper.");
+    }
+
+    @Override
     public void stamp(MemorySegment memorySegment, long offset, long size, long walSequenceId, long snapshotSequenceId) {
         if (size < TRANSFER_OPERATION_SIZE) {
             throw new IllegalArgumentException("Not enough space in ring buffer: required " +

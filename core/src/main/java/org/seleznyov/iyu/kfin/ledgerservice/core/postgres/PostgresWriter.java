@@ -1,5 +1,6 @@
 package org.seleznyov.iyu.kfin.ledgerservice.core.postgres;
 
+import com.zaxxer.hikari.HikariDataSource;
 import org.postgresql.PGConnection;
 import org.postgresql.copy.CopyIn;
 import org.postgresql.copy.CopyOperation;
@@ -17,6 +18,13 @@ import java.lang.reflect.Method;
 import java.sql.Connection;
 import java.sql.SQLException;
 
+/**
+ * PostgreSQL writer для high-throughput COPY operations.
+ *
+ * Поддерживает два режима:
+ * 1. Dedicated connection - connection живёт весь lifecycle writer'а (рекомендуется)
+ * 2. Pooled connection - checkout/checkin из HikariCP на каждый write()
+ */
 public class PostgresWriter {
 
     private static final Logger log = LoggerFactory.getLogger(PostgresWriter.class);
@@ -25,12 +33,16 @@ public class PostgresWriter {
     private static final int ENTRIES_COUNT_RESULTS_ARRAY_INDEX = 1;
 
     private final LedgerConfiguration ledgerConfiguration;
-    private final DataSource dataSource;
-    private final int optimalChunkSize;// = 1024 * 1024;
-    private final int optimalChunkRecordsCount;// = 1024 * 1024;
+    private final DataSource dataSource;  // Interface для гибкости
+    private final int optimalChunkSize;
+    private final int optimalChunkRecordsCount;
     private final String copySql;
     private final byte[] reusableChunk;
     private final long[] sendResults = new long[2];
+
+    // Dedicated connection (если useDedicatedConnection = true)
+    private Connection dedicatedConnection;
+    private final boolean useDedicatedConnection;
 //    private final long batchSlotOffset = 0;
 //    private final long batchRawSize = optimalChunkSize;
 //    private final byte[] reusableChunk = new byte[(int) batchRawSize];
@@ -39,14 +51,43 @@ public class PostgresWriter {
     public PostgresWriter(
         LedgerConfiguration ledgerConfiguration,
         DataSource dataSource,
-        String copySql
+        //HikariDataSource dataSource,
+        String copySql,
+        boolean useDedicatedConnection
     ) {
         this.ledgerConfiguration = ledgerConfiguration;
         this.dataSource = dataSource;
-        this.optimalChunkRecordsCount = ledgerConfiguration.postgres().batchRecordsCount();
         this.copySql = copySql;
+        this.useDedicatedConnection = useDedicatedConnection;
+        this.optimalChunkRecordsCount = ledgerConfiguration.postgres().batchRecordsCount();
         this.optimalChunkSize = this.optimalChunkRecordsCount * EntryRecordOffsetConstants.POSTGRES_ENTRY_RECORD_SIZE;
         this.reusableChunk = new byte[this.optimalChunkSize];
+
+        log.debug("PostgresWriter created: useDedicatedConnection={}, chunkSize={}KB",
+            useDedicatedConnection, optimalChunkSize / 1024);
+    }
+
+    /**
+     * Инициализация dedicated connection.
+     * Вызывается один раз при создании worker (если useDedicatedConnection = true).
+     */
+    public void initialize() throws SQLException {
+        if (useDedicatedConnection) {
+            this.dedicatedConnection = dataSource.getConnection();
+            this.dedicatedConnection.setAutoCommit(false);
+            log.info("Dedicated PostgreSQL connection initialized for COPY operations");
+        }
+    }
+
+    /**
+     * Освобождение dedicated connection.
+     * Вызывается при shutdown worker.
+     */
+    public void close() throws SQLException {
+        if (dedicatedConnection != null && !dedicatedConnection.isClosed()) {
+            dedicatedConnection.close();
+            log.info("Dedicated PostgreSQL connection closed");
+        }
     }
 
     public long write(
@@ -56,9 +97,19 @@ public class PostgresWriter {
     ) {
         long startTime = System.nanoTime();
 
-        try (
-            Connection connection = dataSource.getConnection()) {
-            connection.setAutoCommit(false);
+        Connection connection = null;
+        boolean shouldClose = false;
+
+        try {
+            // Выбираем dedicated или pooled connection
+            if (useDedicatedConnection) {
+                connection = dedicatedConnection;
+                shouldClose = false;  // Не закрываем dedicated connection
+            } else {
+                connection = dataSource.getConnection();  // Checkout from pool
+                connection.setAutoCommit(false);
+                shouldClose = true;
+            }
 
             // Получаем прямой доступ к QueryExecutor
             QueryExecutor queryExecutor = queryExecutor(connection);
@@ -67,7 +118,7 @@ public class PostgresWriter {
             final CopyOperation copyOperation = queryExecutor.startCopy(copySql, true);
             final CopyIn copyIn = (CopyIn) copyOperation;
 
-            // ✅ Отправляем данные оптимальными chunk'ами через sendCopyData
+            // Отправляем данные оптимальными chunk'ами
             copyIteratively(memorySegment, copyIn, sourceOffset, writeSize, reusableChunk, sendResults);
             copyIn.flushCopy();
 
@@ -76,39 +127,42 @@ public class PostgresWriter {
 
             connection.commit();
 
-            final long sendTime = System.nanoTime() - startTime;
-//            final long entriesCount = ringBufferLayout.batchEntriesCount(batchSlotOffset);
-//            updateMetrics(
-//                sentResults[TOTAL_SIZE_RESULTS_ARRAY_INDEX],
-//                sentResults[ENTRIES_COUNT_RESULTS_ARRAY_INDEX],
-//                sendTime
-//            );
-
-            final long totalTime = System.nanoTime() - startTime;
-//            log.debug(
-//                "Successfully sent {} entries via QueryExecutor in {}ms",
-//                sentResults[TOTAL_SIZE_RESULTS_ARRAY_INDEX],
-//                totalTime / 1_000_000
-//            );
+            if (log.isDebugEnabled()) {
+                long totalTime = System.nanoTime() - startTime;
+                log.debug("PostgreSQL COPY completed in {}μs", totalTime / 1000);
+            }
 
             return sendResults[TOTAL_SIZE_RESULTS_ARRAY_INDEX];
 
-//        } catch (SQLException e) {
-//            long totalTime = System.nanoTime() - startTime;
-//            log.error("Error sending data via QueryExecutor after {}ms", totalTime / 1_000_000, e);
-//            throw e;
-//        }
-        } catch (
-            SQLException exception) {
-//            totalErrors.incrementAndGet();
+        } catch (SQLException exception) {
             long sendTime = System.nanoTime() - startTime;
-            log.error("Error sending data via QueryExecutor after {}ms: {}",
-                sendTime / 1_000_000, exception.getMessage());
-            throw new RuntimeException(exception);
+            log.error("Error in PostgreSQL COPY operation after {}μs: {}",
+                sendTime / 1000, exception.getMessage(), exception);
+
+            // Rollback при ошибке (для dedicated connection)
+            if (useDedicatedConnection && dedicatedConnection != null) {
+                try {
+                    dedicatedConnection.rollback();
+                } catch (SQLException rollbackEx) {
+                    log.error("Failed to rollback transaction", rollbackEx);
+                }
+            }
+
+            throw new RuntimeException("PostgreSQL COPY operation failed", exception);
+
         } catch (Exception exception) {
-//            totalErrors.incrementAndGet();
-            log.error("Unexpected error in direct send", exception);
-            throw new RuntimeException("Direct send failed", exception);
+            log.error("Unexpected error in PostgreSQL write", exception);
+            throw new RuntimeException("PostgreSQL write failed", exception);
+
+        } finally {
+            // Закрываем pooled connection (return to pool)
+            if (shouldClose) {
+                try {
+                    connection.close();
+                } catch (SQLException e) {
+                    log.error("Failed to close pooled connection", e);
+                }
+            }
         }
     }
 

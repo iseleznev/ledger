@@ -1,7 +1,6 @@
 package org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler;
 
 import org.seleznyov.iyu.kfin.ledgerservice.core.configuration.properties.LedgerConfiguration;
-import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.processor.RingBufferProcessor;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.stamper.RingBufferStamper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,7 +11,7 @@ import java.lang.invoke.VarHandle;
 import java.util.List;
 import java.util.concurrent.locks.LockSupport;
 
-public class SWMRRingBufferHandler {
+public class SWMRRingBufferHandler implements RingBufferHandler {
 
     static final Logger log = LoggerFactory.getLogger(SWMRRingBufferHandler.class);
 
@@ -32,20 +31,20 @@ public class SWMRRingBufferHandler {
     private final long arenaHalfSize;
 
     private long stampOffset;
-    private final RingBufferProcessor[] processors;
+    private final SequenceIdRingBufferProcessor[] processors;
     private final LedgerConfiguration ledgerConfiguration;
 
     //    private long offset;
     private long arenaSize;
 
     public SWMRRingBufferHandler(
-        List<RingBufferProcessor> processors,
+        List<SequenceIdRingBufferProcessor> processors,
         LedgerConfiguration ledgerConfiguration,
         MemorySegment memorySegment
     ) {
-        this.processors = new RingBufferProcessor[processors.size()];
+        this.processors = new SequenceIdRingBufferProcessor[processors.size()];
         for (int i = 0; i < processors.size(); i++) {
-            final RingBufferProcessor reader = processors.get(i);
+            final SequenceIdRingBufferProcessor reader = processors.get(i);
             this.processors[i] = reader;
         }
         this.memorySegment = memorySegment;
@@ -95,7 +94,7 @@ public class SWMRRingBufferHandler {
             // to ensure writer sees reader updates
             long minimalProcessOffset = this.arenaSize;
             for (int i = 0; i < processors.length; i++) {
-                final long processOffset = processors[i].processOffset() - processors[i].beforeBatchOperationGap();
+                final long processOffset = processors[i].processOffset() - processors[i].beforeBatchProcessGap();
                 if (minimalProcessOffset > processOffset) {
                     minimalProcessOffset = processOffset;
                 }
