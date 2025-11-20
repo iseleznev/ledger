@@ -6,7 +6,7 @@ import java.lang.foreign.MemorySegment;
 
 public class MemoryCopyRingBufferStamper implements RingBufferStamper {
 
-    private final MemorySegment sourceMemorySegment;
+    private MemorySegment sourceMemorySegment;
     private long sourceOffset;
 
 
@@ -14,8 +14,18 @@ public class MemoryCopyRingBufferStamper implements RingBufferStamper {
         this.sourceMemorySegment = sourceMemorySegment;
     }
 
+    public MemoryCopyRingBufferStamper() {
+
+    }
+
+    @Override
     public void sourceOffset(long offset) {
         this.sourceOffset = offset;
+    }
+
+    @Override
+    public void sourceMemorySegment(MemorySegment sourceMemorySegment) {
+        this.sourceMemorySegment.copyFrom(sourceMemorySegment);
     }
 
     @Override
@@ -32,5 +42,10 @@ public class MemoryCopyRingBufferStamper implements RingBufferStamper {
     @Override
     public long stampRecordSize() {
         return 0;
+    }
+
+    @Override
+    public void setLongValue(long value) {
+        throw new UnsupportedOperationException("Not supported for memory copy ring buffer stamper.");
     }
 }

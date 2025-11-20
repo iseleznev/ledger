@@ -4,10 +4,8 @@ import org.seleznyov.iyu.kfin.ledgerservice.core.actor.PartitionActor;
 import org.seleznyov.iyu.kfin.ledgerservice.core.configuration.ConfigurationLoader;
 import org.seleznyov.iyu.kfin.ledgerservice.core.configuration.properties.LedgerConfiguration;
 import org.seleznyov.iyu.kfin.ledgerservice.core.postgres.PostgresWriter;
-import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.eventloop.MWSREventLoop;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.MWSRRingBufferHandler;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.SWSRRingBufferHandler;
-import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.processor.PartitionRoutingRingBufferProcessor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -48,7 +46,7 @@ public class LedgerServiceBootstrap {
     private SWSRRingBufferHandler[] partitionBuffers;
 
     // Event Loops
-    private MWSREventLoop mwsrEventLoop;
+    private MWSRPartitionNumberEventLoopWorker mwsrPartitionNumberEventLoopWorker;
     private Thread mwsrEventLoopThread;
 
     // Actors
@@ -248,7 +246,7 @@ public class LedgerServiceBootstrap {
         long parkNanos = config.ringBuffer().transferRequests().parkNanos();
 
         // MWSR Event Loop
-        mwsrEventLoop = new MWSREventLoop(
+        mwsrPartitionNumberEventLoopWorker = new MWSRPartitionNumberEventLoopWorker(
             transferRequestsBuffer,
             routingProcessor,
             expectedBatchSize,
@@ -256,7 +254,7 @@ public class LedgerServiceBootstrap {
             maxIdleSpins,
             parkNanos
         );
-        mwsrEventLoopThread = new Thread(mwsrEventLoop, "MWSR-EventLoop");
+        mwsrEventLoopThread = new Thread(mwsrPartitionNumberEventLoopWorker, "MWSR-EventLoop");
 
         log.info("Created MWSR event loop");
     }
@@ -319,8 +317,8 @@ public class LedgerServiceBootstrap {
         running = false;
 
         // Stop MWSR Event Loop
-        if (mwsrEventLoop != null) {
-            mwsrEventLoop.stop();
+        if (mwsrPartitionNumberEventLoopWorker != null) {
+            mwsrPartitionNumberEventLoopWorker.stop();
             try {
                 mwsrEventLoopThread.join(5000);
             } catch (InterruptedException e) {

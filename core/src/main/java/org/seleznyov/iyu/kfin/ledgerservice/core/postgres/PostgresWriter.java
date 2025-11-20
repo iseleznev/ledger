@@ -50,7 +50,8 @@ public class PostgresWriter {
 
     public PostgresWriter(
         LedgerConfiguration ledgerConfiguration,
-        HikariDataSource dataSource,
+        DataSource dataSource,
+        //HikariDataSource dataSource,
         String copySql,
         boolean useDedicatedConnection
     ) {

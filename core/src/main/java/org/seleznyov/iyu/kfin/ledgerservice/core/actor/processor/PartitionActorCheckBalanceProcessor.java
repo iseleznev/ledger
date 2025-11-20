@@ -3,7 +3,6 @@ package org.seleznyov.iyu.kfin.ledgerservice.core.actor.processor;
 import org.seleznyov.iyu.kfin.ledgerservice.core.configuration.properties.LedgerConfiguration;
 import org.seleznyov.iyu.kfin.ledgerservice.core.hashtable.AccountPartitionHashTable;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.MWSRRingBufferHandler;
-import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.SimpleSWSRRingBufferHandler;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.stamper.SnapshotRingBufferStamper;
 
 import java.lang.foreign.MemorySegment;

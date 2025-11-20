@@ -6,7 +6,9 @@ import java.util.UUID;
 
 import static java.lang.foreign.ValueLayout.*;
 import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.AccountPartitionHashTableConstants.*;
+import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.AccountPartitionHashTableConstants.HASH_TABLE_ENTRY_RECORD_ID_LSB_OFFSET;
 import static org.seleznyov.iyu.kfin.ledgerservice.core.utils.OrdinalUtils.nextTimestampBasedOrdinal;
+import static org.seleznyov.iyu.kfin.ledgerservice.core.utils.Uuid7Utils.nextUuid7;
 
 public class AccountPartitionLazyResizeHashTable implements AccountPartitionHashTable {
 
@@ -77,6 +79,8 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
                 long msb = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_ID_MSB_OFFSET);
                 long lsb = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_ID_LSB_OFFSET);
                 long balance = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_BALANCE_OFFSET);
+                long entryRecordIdMsb = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ENTRY_RECORD_ID_MSB_OFFSET);
+                long entryRecordIdLsb = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ENTRY_RECORD_ID_LSB_OFFSET);
                 long ordinal = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET);
                 long count = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_ENTRIES_COUNT_OFFSET);
                 long stagedAmount = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_STAGED_AMOUNT_OFFSET);
@@ -84,7 +88,7 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
                 short accountRate = oldMemorySegment.get(JAVA_SHORT, oldOffset + HASH_TABLE_ACCOUNT_RATE_OFFSET);
 
                 // Вставляем в новую таблицу напрямую (без проверки на resize)
-                putInternal(msb, lsb, balance, ordinal, count, stagedAmount, tableOrdinal, accountRate);
+                putInternal(msb, lsb, balance, entryRecordIdMsb, entryRecordIdLsb, ordinal, count, stagedAmount, tableOrdinal, accountRate);
 
                 // Помечаем как мигрированный
                 oldMemorySegment.set(JAVA_SHORT, oldOffset + HASH_TABLE_STATE_OFFSET, MIGRATED);
@@ -143,14 +147,16 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
     /**
      * Внутренний put без проверки на необходимость resize
      */
-    private long putInternal(long msb, long lsb, long balance, long ordinal, long count,
-                             long stagedAmount, long tableOrdinal, short accountRate) {
+    private long putInternal(long msb, long lsb, long balance, long entryRecordIdMsb, long entryRecordIdLsb,
+                             long ordinal, long count,long stagedAmount, long tableOrdinal, short accountRate) {
         int hashCode = hash(msb, lsb);
         int idealIndex = hashCode & mask;
 
         long insertMsb = msb;
         long insertLsb = lsb;
         long insertBalance = balance;
+        long insertEntryRecordIdMsb = entryRecordIdMsb;
+        long insertEntryRecordIdLsb = entryRecordIdLsb;
         long insertOrdinal = ordinal;
         long insertStagedAmount = stagedAmount;
         long insertTableOrdinal = tableOrdinal;
@@ -170,6 +176,8 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
                 memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ID_MSB_OFFSET, insertMsb);
                 memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ID_LSB_OFFSET, insertLsb);
                 memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_BALANCE_OFFSET, insertBalance);
+                memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ENTRY_RECORD_ID_MSB_OFFSET, insertEntryRecordIdMsb);
+                memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ENTRY_RECORD_ID_LSB_OFFSET, insertEntryRecordIdLsb);
                 memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET, insertOrdinal);
                 memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ENTRIES_COUNT_OFFSET, insertCount);
                 memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_STAGED_AMOUNT_OFFSET, insertStagedAmount);
@@ -189,6 +197,8 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
                 // Обновление существующего ключа
                 if (existingMsb == insertMsb && existingLsb == insertLsb) {
                     memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_BALANCE_OFFSET, insertBalance);
+                    memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ENTRY_RECORD_ID_MSB_OFFSET, insertEntryRecordIdMsb);
+                    memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ENTRY_RECORD_ID_LSB_OFFSET, insertEntryRecordIdLsb);
                     memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET, insertOrdinal);
                     memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ENTRIES_COUNT_OFFSET, insertCount);
                     memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_STAGED_AMOUNT_OFFSET, insertStagedAmount);
@@ -206,6 +216,8 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
                 if (currentPsl > existingPsl) {
                     // Swap
                     long tempBalance = memorySegment.get(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_BALANCE_OFFSET);
+                    long tempEntryRecordIdMsb = memorySegment.get(JAVA_LONG, currentOffset + HASH_TABLE_ENTRY_RECORD_ID_MSB_OFFSET);
+                    long tempEntryRecordIdLsb = memorySegment.get(JAVA_LONG, currentOffset + HASH_TABLE_ENTRY_RECORD_ID_LSB_OFFSET);
                     long tempOrdinal = memorySegment.get(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET);
                     long tempCount = memorySegment.get(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ENTRIES_COUNT_OFFSET);
                     long tempTableOrdinal = memorySegment.get(JAVA_LONG, currentOffset + HASH_TABLE_ORDINAL_OFFSET);
@@ -215,6 +227,8 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
                     memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ID_MSB_OFFSET, insertMsb);
                     memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ID_LSB_OFFSET, insertLsb);
                     memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_BALANCE_OFFSET, insertBalance);
+                    memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ENTRY_RECORD_ID_MSB_OFFSET, insertEntryRecordIdMsb);
+                    memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ENTRY_RECORD_ID_LSB_OFFSET, insertEntryRecordIdLsb);
                     memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET, insertOrdinal);
                     memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ENTRIES_COUNT_OFFSET, insertCount);
                     memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ORDINAL_OFFSET, insertTableOrdinal);
@@ -225,6 +239,8 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
                     insertMsb = existingMsb;
                     insertLsb = existingLsb;
                     insertBalance = tempBalance;
+                    insertEntryRecordIdMsb = tempEntryRecordIdMsb;
+                    insertEntryRecordIdLsb = tempEntryRecordIdLsb;
                     insertOrdinal = tempOrdinal;
                     insertCount = tempCount;
                     insertStagedAmount = tempStagedAmount;
@@ -360,6 +376,8 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
                     // Читаем все данные
                     long balance = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_BALANCE_OFFSET);
                     long ordinal = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET);
+                    long entryRecordIdMsb = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ENTRY_RECORD_ID_MSB_OFFSET);
+                    long entryRecordIdLsb = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ENTRY_RECORD_ID_LSB_OFFSET);
                     long count = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_ENTRIES_COUNT_OFFSET);
                     long stagedAmount = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_STAGED_AMOUNT_OFFSET);
                     long tableOrdinal = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ORDINAL_OFFSET);
@@ -369,8 +387,8 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
                     oldMemorySegment.set(JAVA_SHORT, oldOffset + HASH_TABLE_STATE_OFFSET, MIGRATED);
 
                     // Вставляем в новую таблицу
-                    return putInternal(accountIdMsb, accountIdLsb, balance, ordinal, count,
-                        stagedAmount, tableOrdinal, accountRate);
+                    return putInternal(accountIdMsb, accountIdLsb, balance, entryRecordIdMsb, entryRecordIdLsb,
+                        ordinal, count, stagedAmount, tableOrdinal, accountRate);
                 }
             }
         }
@@ -378,10 +396,21 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
         return -1;
     }
 
+    public long put(UUID accountId, long balance, UUID entryRecordId, long ordinal, long count) {
+        return put(
+            accountId,
+            balance,
+            entryRecordId.getMostSignificantBits(),
+            entryRecordId.getLeastSignificantBits(),
+            ordinal,
+            count
+        );
+    }
+
     /**
      * Основной метод put с проверкой на resize и инкрементальной миграцией
      */
-    public long put(UUID accountId, long balance, long ordinal, long count) {
+    public long put(UUID accountId, long balance, long entryRecordIdMsb, long entryRecordIdLsb, long ordinal, long count) {
         if (accountId == null) {
             throw new IllegalArgumentException("Key cannot be null");
         }
@@ -415,16 +444,16 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
                     oldMemorySegment.set(JAVA_SHORT, oldOffset + HASH_TABLE_STATE_OFFSET, MIGRATED);
 
                     // Вставляем с новыми значениями
-                    long newOffset = putInternal(accountIdMsb, accountIdLsb, balance, ordinal, count,
-                        oldStagedAmount, oldTableOrdinal, oldAccountRate);
+                    long newOffset = putInternal(accountIdMsb, accountIdLsb, balance, entryRecordIdMsb, entryRecordIdLsb,
+                        ordinal, count, oldStagedAmount, oldTableOrdinal, oldAccountRate);
                     return newOffset;
                 }
             }
         }
 
         // Вставляем в текущую (новую) таблицу
-        long offset = putInternal(accountIdMsb, accountIdLsb, balance, ordinal, count,
-            0L, this.currentTableOrdinal, RATE_COLD_ACCOUNT);
+        long offset = putInternal(accountIdMsb, accountIdLsb, balance, entryRecordIdMsb, entryRecordIdLsb,
+            ordinal, count, 0L, this.currentTableOrdinal, RATE_COLD_ACCOUNT);
 
         // Увеличиваем size только при новой вставке (не обновлении)
         long existingOffset = getOffsetInTable(memorySegment, mask, accountIdMsb, accountIdLsb);
@@ -462,6 +491,8 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
                 if (state == OCCUPIED) {
                     // Копируем все данные
                     long oldBalance = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_BALANCE_OFFSET);
+                    long oldEntryRecordIdMsb = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ENTRY_RECORD_ID_MSB_OFFSET);
+                    long oldEntryRecordIdLsb = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ENTRY_RECORD_ID_LSB_OFFSET);
                     long oldOrdinal = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET);
                     long oldCount = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_ENTRIES_COUNT_OFFSET);
                     long oldStagedAmount = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_STAGED_AMOUNT_OFFSET);
@@ -472,8 +503,8 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
                     oldMemorySegment.set(JAVA_SHORT, oldOffset + HASH_TABLE_STATE_OFFSET, MIGRATED);
 
                     // Вставляем с новыми значениями
-                    long newOffset = putInternal(accountIdMsb, accountIdLsb, oldBalance, oldOrdinal, oldCount,
-                        oldStagedAmount, oldTableOrdinal, oldAccountRate);
+                    long newOffset = putInternal(accountIdMsb, accountIdLsb, oldBalance, oldEntryRecordIdMsb, oldEntryRecordIdLsb,
+                        oldOrdinal, oldCount, oldStagedAmount, oldTableOrdinal, oldAccountRate);
                     return newOffset;
                 }
             }
@@ -481,7 +512,7 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
 
         // Вставляем в текущую (новую) таблицу
         long offset = putInternal(accountIdMsb, accountIdLsb, 0, 0, 0,
-            0L, this.currentTableOrdinal, RATE_COLD_ACCOUNT);
+            0, 0, 0L, this.currentTableOrdinal, RATE_COLD_ACCOUNT);
 
         // Увеличиваем size только при новой вставке (не обновлении)
         long existingOffset = getOffsetInTable(memorySegment, mask, accountIdMsb, accountIdLsb);
@@ -492,8 +523,10 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
         return offset;
     }
 
-    public void update(long currentOffset, long balance, long ordinal, long count) {
+    public void update(long currentOffset, long balance, long entryRecordIdMsb, long entryRecordIdLsb, long ordinal, long count) {
         memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_BALANCE_OFFSET, balance);
+        memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ENTRY_RECORD_ID_MSB_OFFSET, entryRecordIdMsb);
+        memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ENTRY_RECORD_ID_LSB_OFFSET, entryRecordIdLsb);
         memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET, ordinal);
         memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ENTRIES_COUNT_OFFSET, count);
 //        memorySegment.set(JAVA_LONG, currentOffset + CURRENT_ORDINAL_SEQUENCE_OFFSET, this.currentOrdinalSequence);
@@ -559,6 +592,29 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
 
     public void updateOrdinal(long currentOffset, long ordinal) {
         memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET, ordinal);
+    }
+
+    public void updateEntryRecordId(long currentOffset, long entryRecordIdMsb, long entryRecordIdLsb) {
+        memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ENTRY_RECORD_ID_MSB_OFFSET, entryRecordIdMsb);
+        memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ENTRY_RECORD_ID_LSB_OFFSET, entryRecordIdLsb);
+    }
+
+    public void updateEntryRecordIdWithOrdinal(long currentOffset, long entryRecordIdMsb, long entryRecordIdLsb, long ordinal) {
+        memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ENTRY_RECORD_ID_MSB_OFFSET, entryRecordIdMsb);
+        memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ENTRY_RECORD_ID_LSB_OFFSET, entryRecordIdLsb);
+        memorySegment.set(JAVA_LONG, currentOffset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET, ordinal);
+    }
+
+    public void updateEntryRecordId(long currentOffset, UUID entryRecordId) {
+        final long entryRecordIdMsb = entryRecordId.getMostSignificantBits();
+        final long entryRecordIdLsb = entryRecordId.getLeastSignificantBits();
+        this.updateEntryRecordId(currentOffset, entryRecordIdMsb, entryRecordIdLsb);
+    }
+
+    public void updateEntryRecordId(long currentOffset, UUID entryRecordId, long ordinal) {
+        final long entryRecordIdMsb = entryRecordId.getMostSignificantBits();
+        final long entryRecordIdLsb = entryRecordId.getLeastSignificantBits();
+        this.updateEntryRecordIdWithOrdinal(currentOffset, entryRecordIdMsb, entryRecordIdLsb, ordinal);
     }
 
     public long increaseCount(long currentOffset) {
@@ -683,6 +739,20 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
         return memorySegment.get(JAVA_LONG, offset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET);
     }
 
+    public UUID getEntryRecordId(long offset) {
+        final long entryRecordIdMsb = memorySegment.get(JAVA_LONG, offset + HASH_TABLE_ENTRY_RECORD_ID_MSB_OFFSET);
+        final long entryRecordIdLsb = memorySegment.get(JAVA_LONG, offset + HASH_TABLE_ENTRY_RECORD_ID_LSB_OFFSET);
+        return new UUID(entryRecordIdMsb, entryRecordIdLsb);
+    }
+
+    public long getEntryRecordIdMsb(long offset) {
+        return memorySegment.get(JAVA_LONG, offset + HASH_TABLE_ENTRY_RECORD_ID_MSB_OFFSET);
+    }
+
+    public long getEntryRecordIdLsb(long offset) {
+        return memorySegment.get(JAVA_LONG, offset + HASH_TABLE_ENTRY_RECORD_ID_LSB_OFFSET);
+    }
+
     public long getAccountTableOrdinal(long offset) {
         return memorySegment.get(JAVA_LONG, offset + HASH_TABLE_ORDINAL_OFFSET);
     }
@@ -692,6 +762,17 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
         final long nextOrdinal = nextTimestampBasedOrdinal(ordinal);
         memorySegment.set(JAVA_LONG, offset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET, nextOrdinal);
         return nextOrdinal;
+    }
+
+    public UUID entryRecordIdForward(long offset) {
+        final long entryRecordIdMsb = memorySegment.get(JAVA_LONG, offset + HASH_TABLE_ENTRY_RECORD_ID_MSB_OFFSET);
+        final long entryRecordIdLsb = memorySegment.get(JAVA_LONG, offset + HASH_TABLE_ENTRY_RECORD_ID_LSB_OFFSET);
+        final UUID nextEntryRecordId = nextUuid7();
+        final long nextEntryRecordIdMsb = nextEntryRecordId.getMostSignificantBits();
+        final long nextEntryRecordIdLsb = nextEntryRecordId.getLeastSignificantBits();
+        memorySegment.set(JAVA_LONG, offset + HASH_TABLE_ENTRY_RECORD_ID_MSB_OFFSET, nextEntryRecordIdMsb);
+        memorySegment.set(JAVA_LONG, offset + HASH_TABLE_ENTRY_RECORD_ID_LSB_OFFSET, nextEntryRecordIdLsb);
+        return nextEntryRecordId;
     }
 
     public long getCount(UUID key) {
@@ -919,10 +1000,12 @@ public class AccountPartitionLazyResizeHashTable implements AccountPartitionHash
                     long msb = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_ID_MSB_OFFSET);
                     long lsb = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_ID_LSB_OFFSET);
                     long balance = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_BALANCE_OFFSET);
+                    long entryRecordIdMsb = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ENTRY_RECORD_ID_MSB_OFFSET);
+                    long entryRecordIdLsb = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ENTRY_RECORD_ID_LSB_OFFSET);
                     long ordinal = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_ORDINAL_OFFSET);
                     long count = oldMemorySegment.get(JAVA_LONG, oldOffset + HASH_TABLE_ACCOUNT_ENTRIES_COUNT_OFFSET);
 
-                    put(new UUID(msb, lsb), balance, ordinal, count);
+                    put(new UUID(msb, lsb), balance, entryRecordIdMsb, entryRecordIdLsb, ordinal, count);
                 }
             }
 

@@ -1,6 +1,7 @@
 package org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.processor;
 
 import org.seleznyov.iyu.kfin.ledgerservice.core.configuration.properties.LedgerConfiguration;
+import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.RingBufferHandler;
 import org.seleznyov.iyu.kfin.ledgerservice.core.snapshot.SnapshotWriter;
 
 import java.lang.foreign.MemorySegment;
@@ -9,7 +10,7 @@ import java.lang.invoke.VarHandle;
 
 import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.SnapshotOffsetConstants.POSTGRES_SNAPSHOT_SIZE;
 
-public class SnapshotWriterRingBufferProcessor implements PipelineRingBufferProcessor {
+public class SnapshotWriterRingBufferProcessor implements RingBufferProcessor {
 
     private static final VarHandle PROCESS_OFFSET_VAR_HANDLE;
 
@@ -36,31 +37,39 @@ public class SnapshotWriterRingBufferProcessor implements PipelineRingBufferProc
     }
 
     @Override
-    public long pipelineProcessOffset() {
+    public long processOffset() {
         return (long) PROCESS_OFFSET_VAR_HANDLE.get(this);
     }
 
     @Override
-    public int beforeBatchOperationGap() {
+    public void processOffset(long processOffset) {
+        PROCESS_OFFSET_VAR_HANDLE.setRelease(this, processOffset);
+    }
+
+    @Override
+    public int beforeBatchProcessGap() {
         return 0;
     }
 
     @Override
     public long process(
-        MemorySegment memorySegment,
-        long arenaSize,
+        MemorySegment processMemorySegment,
+        RingBufferHandler targetRingBufferHandler,
+        long processOffset,
         long stampOffset,
         int processSize,
-        long snapshotWalSequenceId,
-        long stateSequenceId
+        long walSequenceId,
+        long snapshotId
     ) {
-        long halfArenaSize = arenaSize >> 1;
+        final long bufferSize = targetRingBufferHandler.getBufferSize();
+        long halfBufferSize = bufferSize >> 1;
+
         long availableSize;
         long currentProcessOffset = (long) PROCESS_OFFSET_VAR_HANDLE.get(this);
         if (currentProcessOffset > stampOffset) {
-            availableSize = currentProcessOffset < halfArenaSize
-                ? halfArenaSize - currentProcessOffset
-                : arenaSize - currentProcessOffset;
+            availableSize = currentProcessOffset < halfBufferSize
+                ? halfBufferSize - currentProcessOffset
+                : bufferSize - currentProcessOffset;
         } else if (stampOffset > currentProcessOffset) {
             availableSize = stampOffset - currentProcessOffset;
         } else {
@@ -81,17 +90,17 @@ public class SnapshotWriterRingBufferProcessor implements PipelineRingBufferProc
             return availableSize;
         }
 
-        final long actualSnapshotWalSequenceId = snapshotWalSequenceId + (currentProcessOffset / POSTGRES_SNAPSHOT_SIZE);
+        final long actualSnapshotWalSequenceId = snapshotId + (currentProcessOffset / POSTGRES_SNAPSHOT_SIZE);
 
         final long totalWritten = snapshotWriter.write(
-            memorySegment,
+            processMemorySegment,
             availableSize,
             actualSnapshotWalSequenceId,
             currentProcessOffset
         );
 
         currentProcessOffset += totalWritten;
-        if (currentProcessOffset >= arenaSize) {
+        if (currentProcessOffset >= bufferSize) {
             currentProcessOffset = 0;
         }
         PROCESS_OFFSET_VAR_HANDLE.setRelease(this, currentProcessOffset);

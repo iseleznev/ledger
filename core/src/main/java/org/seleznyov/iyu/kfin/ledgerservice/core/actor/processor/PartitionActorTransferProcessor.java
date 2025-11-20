@@ -3,9 +3,9 @@ package org.seleznyov.iyu.kfin.ledgerservice.core.actor.processor;
 import org.seleznyov.iyu.kfin.ledgerservice.core.configuration.properties.LedgerConfiguration;
 import org.seleznyov.iyu.kfin.ledgerservice.core.hashtable.AccountPartitionHashTable;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.SWSRRingBufferHandler;
-import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.SimpleSWSRRingBufferHandler;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.stamper.EntryRecordRingBufferStamper;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.stamper.SnapshotRingBufferStamper;
+import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.transformer.EntryRecordRingBufferDataTransformer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,7 +30,8 @@ public class PartitionActorTransferProcessor {
 //    private final SnapshotRingBufferStamper snapshotStamper;
     private final SWSRRingBufferHandler walRingBufferHandler;
     private final SnapshotRingBufferStamper snapshotRingBufferStamper;
-    private final SimpleSWSRRingBufferHandler snapshotRingBufferHandler;
+    private final EntryRecordRingBufferDataTransformer entryRecordDataTransformer = new EntryRecordRingBufferDataTransformer();
+    private final SWSRRingBufferHandler snapshotRingBufferHandler;
 //    private final SWSRRingBufferHandler postgresRingBufferHandler;
     private final AccountPartitionHashTable accountPartitionHashTable;
     private final int actorPartitionNumber;
@@ -40,7 +41,7 @@ public class PartitionActorTransferProcessor {
         SWSRRingBufferHandler transferRequestRingBufferHandler,
         SWSRRingBufferHandler walRingBufferHandler,
         SnapshotRingBufferStamper snapshotRingBufferStamper,
-        SimpleSWSRRingBufferHandler snapshotRingBufferHandler,
+        SWSRRingBufferHandler snapshotRingBufferHandler,
 //        SWSRRingBufferHandler postgresRingBufferHandler,
         int actorPartitionNumber
     ) {
@@ -112,8 +113,10 @@ public class PartitionActorTransferProcessor {
                 }
                 final long nextCurrentOrdinalOffset = accountsPartitionHashTable.currentTableOrdinalForward();
                 accountsPartitionHashTable.ordinalForward(homeAccountTableOffset);
+                accountsPartitionHashTable.entryRecordIdForward(homeAccountTableOffset);
                 accountsPartitionHashTable.increaseStagedAmount(homeAccountTableOffset, amount);
                 accountsPartitionHashTable.updateAccountTableCurrentOrdinal(homeAccountTableOffset, nextCurrentOrdinalOffset);
+                entryRecordDataTransformer.creditAccountEntryRecordOrdinal();
                 if (homeEntryType == DEBIT.shortFromEntryType()) {
                     entryRecordStamper.debitAccountEntryRecordOrdinal(
                         accountsPartitionHashTable.ordinalForward(homeAccountTableOffset)

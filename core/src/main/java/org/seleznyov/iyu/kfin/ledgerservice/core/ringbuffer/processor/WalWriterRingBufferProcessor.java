@@ -2,8 +2,8 @@ package org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.processor;
 
 import org.seleznyov.iyu.kfin.ledgerservice.core.configuration.properties.LedgerConfiguration;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.MWSRRingBufferHandler;
-import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.stamper.CommitConfirmRingBufferStamper;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.stamper.InterPartitionAmountsRingBufferStamper;
+import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.stamper.RingBufferStamper;
 import org.seleznyov.iyu.kfin.ledgerservice.core.wal.WalWriter;
 
 import java.lang.foreign.MemorySegment;
@@ -11,7 +11,6 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 
 import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.EntryRecordOffsetConstants.POSTGRES_ENTRY_RECORD_SIZE;
-import static org.seleznyov.iyu.kfin.ledgerservice.core.utils.PartitionUtils.partitionNumber;
 
 public class WalWriterRingBufferProcessor implements PipelineRingBufferProcessor {
 
@@ -30,17 +29,17 @@ public class WalWriterRingBufferProcessor implements PipelineRingBufferProcessor
     private final LedgerConfiguration ledgerConfiguration;
     private final WalWriter walWriter;
     private final MWSRRingBufferHandler commitRingBufferHandler;
-    private final CommitConfirmRingBufferStamper commitRingBufferStamper;
+    private final RingBufferStamper commitRingBufferStamper;
     private final MWSRRingBufferHandler interPartitionAmountsRingBufferHandler;
-    private final InterPartitionAmountsRingBufferStamper interPartitionAmountsRingBufferStamper;
+    private final RingBufferStamper interPartitionAmountsRingBufferStamper;
     private long processOffset;
 
     public WalWriterRingBufferProcessor(
         LedgerConfiguration ledgerConfiguration,
         MWSRRingBufferHandler commitRingBufferHandler,
-        CommitConfirmRingBufferStamper commitRingBufferStamper,
+        RingBufferStamper commitRingBufferStamper,
         MWSRRingBufferHandler interPartitionAmountsRingBufferHandler,
-        InterPartitionAmountsRingBufferStamper interPartitionAmountsRingBufferStamper,
+        RingBufferStamper interPartitionAmountsRingBufferStamper,
         WalWriter walWriter
     ) {
         this.ledgerConfiguration = ledgerConfiguration;
@@ -57,13 +56,13 @@ public class WalWriterRingBufferProcessor implements PipelineRingBufferProcessor
     }
 
     @Override
-    public int beforeBatchOperationGap() {
+    public int beforeBatchProcessGap() {
         return 0;
     }
 
     @Override
     public long process(
-        MemorySegment memorySegment,
+        MemorySegment processMemorySegment,
         long arenaSize,
         long stampOffset,
         int processSize,
@@ -96,13 +95,13 @@ public class WalWriterRingBufferProcessor implements PipelineRingBufferProcessor
         final long actualWalSequenceId = walSequenceId + (currentProcessOffset / POSTGRES_ENTRY_RECORD_SIZE);
 
         final long totalWritten = walWriter.write(
-            memorySegment,
+            processMemorySegment,
             actualWalSequenceId,
             currentProcessOffset,
             availableSize
         );
 
-        commitRingBufferStamper.snapshotSequenceId(stateSequenceId);
+        commitRingBufferStamper.setLongValue(stateSequenceId);
         commitRingBufferHandler.tryStampForward(
             commitRingBufferStamper,
             ledgerConfiguration.ringBuffer().commitsConfirmations().writeAttempts()

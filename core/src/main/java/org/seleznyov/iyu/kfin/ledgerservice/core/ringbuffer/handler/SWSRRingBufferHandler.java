@@ -1,149 +1,98 @@
 package org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler;
 
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.processor.RingBufferProcessor;
-import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.stamper.RingBufferStamper;
 
+import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
-import java.util.concurrent.locks.LockSupport;
 
-import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.EntryRecordOffsetConstants.POSTGRES_ENTRY_RECORD_SIZE;
+import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.CommonConstants.CPU_CACHE_LINE_SIZE;
 
-public class SWSRRingBufferHandler {
+public class SWSRRingBufferHandler implements RingBufferHandler {
 
-    private static final VarHandle STAMP_OFFSET_VAR_HANDLE;
+    private static final VarHandle WRITE_OFFSET_VAR_HANDLE;
     private static final VarHandle PROCESS_OFFSET_VAR_HANDLE;
     private static final VarHandle WAL_SEQUENCE_ID_VAR_HANDLE;
-    private static final VarHandle SNAPSHOT_SEQUENCE_ID_VAR_HANDLE;
+    private static final VarHandle SNAPSHOT_ID_VAR_HANDLE;
 
     static {
         try {
             MethodHandles.Lookup lookup = MethodHandles.lookup();
-            STAMP_OFFSET_VAR_HANDLE = lookup.findVarHandle(
+            WRITE_OFFSET_VAR_HANDLE = lookup.findVarHandle(
                 SWSRRingBufferHandler.class, "stampOffset", long.class);
             PROCESS_OFFSET_VAR_HANDLE = lookup.findVarHandle(
                 SWSRRingBufferHandler.class, "processOffset", long.class);
             WAL_SEQUENCE_ID_VAR_HANDLE = lookup.findVarHandle(
                 SWSRRingBufferHandler.class, "walSequenceId", long.class);
-            SNAPSHOT_SEQUENCE_ID_VAR_HANDLE = lookup.findVarHandle(
+            SNAPSHOT_ID_VAR_HANDLE = lookup.findVarHandle(
                 SWSRRingBufferHandler.class, "snapshotSequenceId", long.class);
         } catch (Exception e) {
             throw new ExceptionInInitializerError(e);
         }
     }
 
-    private final MemorySegment memorySegment;
-    private final long arenaSize;
-    private final long halfArenaSize;
+    private Arena arena;
+    private Arena resizeArena;
+    private MemorySegment memorySegment;
+    private MemorySegment resizeMemorySegment;
+    private long bufferSize;
+    private long halfBufferSize;
     private final boolean walSequenceIdNeeded;
-    private final boolean snapshotSequenceIdNeeded;
+    private final boolean snapshotIdNeeded;
 
     private long stampOffset;
     private long processOffset;
     private long walSequenceId;
     private long snapshotSequenceId;
+    private long previousProcessedSize;
 
     public SWSRRingBufferHandler(
-        MemorySegment memorySegment,
+        Arena arena,
+        long bufferSize,
         boolean walSequenceIdNeeded,
-        boolean snapshotSequenceIdNeeded
+        boolean snapshotIdNeeded
     ) {
-        this.memorySegment = memorySegment;
-        this.arenaSize = memorySegment.byteSize();
-        this.halfArenaSize = this.arenaSize >> 1;
+        this.memorySegment = arena.allocate(bufferSize, CPU_CACHE_LINE_SIZE);
+        this.arena = arena;
+        this.bufferSize = memorySegment.byteSize();
+        this.halfBufferSize = this.bufferSize >> 1;
         this.stampOffset = 0;
         this.processOffset = 0;
         this.walSequenceIdNeeded = walSequenceIdNeeded;
-        this.snapshotSequenceIdNeeded = snapshotSequenceIdNeeded;
-    }
-
-    /**
-     * Single writer - fence'ы достаточно, CAS не нужен
-     */
-    public boolean tryStampForward(RingBufferStamper ringBufferStamper, long walSequenceId, long snapshotSequenceId, int maxAttempts) {
-        long recordSize = ringBufferStamper.stampRecordSize();
-        if (recordSize <= 0) {
-            recordSize = arenaSize;
-        }
-
-        for (int attempt = 0; attempt < maxAttempts; attempt++) {
-            // Читаем положение читателя
-//            VarHandle.acquireFence();
-
-            long currentStampOffset = (long) STAMP_OFFSET_VAR_HANDLE.getAcquire(this);
-            long nextStampOffset = (stampOffset + recordSize) % arenaSize;
-            long currentProcessOffset = (long) PROCESS_OFFSET_VAR_HANDLE.get(this);
-
-
-            long availableSize;
-            if (currentStampOffset > currentProcessOffset) {
-                availableSize = currentStampOffset < this.halfArenaSize
-                    ? this.halfArenaSize - currentStampOffset
-                    : this.arenaSize - currentStampOffset;
-            } else if (currentProcessOffset > currentStampOffset) {
-                availableSize = currentProcessOffset - currentStampOffset;
-            } else {
-                availableSize = 0;
-            }
-            if (availableSize > recordSize) {
-                availableSize = recordSize;
-            }
-
-            if (availableSize < recordSize) {
-                if (attempt < 20) {
-                    Thread.onSpinWait();
-                } else if (attempt < 50) {
-                    Thread.yield();
-                } else {
-                    LockSupport.parkNanos(1_000L << Math.min(attempt - 50, 10));
-                }
-                continue;
-            }
-
-            ringBufferStamper.stamp(memorySegment, currentProcessOffset, availableSize, walSequenceId, snapshotSequenceId);
-            if (walSequenceIdNeeded
-                && currentProcessOffset >= this.halfArenaSize
-                && nextStampOffset <= this.halfArenaSize
-                && availableSize > 0
-            ) {
-                final long bufferStartSequenceId = (long) WAL_SEQUENCE_ID_VAR_HANDLE.get(this);
-                final long bufferStartEntriesAhead = nextStampOffset / POSTGRES_ENTRY_RECORD_SIZE;
-                if (bufferStartSequenceId < bufferStartEntriesAhead) {
-                    throw new IllegalStateException("Buffer start wal sequence id is less than entries count in the buffer for buffer start sequence id = " + bufferStartSequenceId + ", entries count ahead = " + bufferStartEntriesAhead);
-                }
-                WAL_SEQUENCE_ID_VAR_HANDLE.set(this, walSequenceId - bufferStartEntriesAhead);
-            }
-
-            if (snapshotSequenceIdNeeded) {
-                SNAPSHOT_SEQUENCE_ID_VAR_HANDLE.set(this, snapshotSequenceId);
-            }
-            STAMP_OFFSET_VAR_HANDLE.setRelease(this, nextStampOffset);
-
-            return true;
-        }
-
-        return false;
+        this.snapshotIdNeeded = snapshotIdNeeded;
     }
 
     /**
      * Single reader - fence'ы достаточно
      */
-    public long tryProcess(RingBufferProcessor processor, int expectedSize, int recordSize) {
-        final long currentStampOffset = (long) STAMP_OFFSET_VAR_HANDLE.getAcquire(this);
+    @Override
+    public long tryProcess(RingBufferProcessor processor, RingBufferHandler targetRingBuffer, int expectedSize, int recordSize) {
+        final long currentStampOffset = (long) WRITE_OFFSET_VAR_HANDLE.getAcquire(this);
         final long currentProcessOffset = (long) PROCESS_OFFSET_VAR_HANDLE.get(this);
-        final long stateSequenceId = this.snapshotSequenceIdNeeded
-            ? (long) SNAPSHOT_SEQUENCE_ID_VAR_HANDLE.get(this)
+        final long snapshotId = this.snapshotIdNeeded
+            ? (long) SNAPSHOT_ID_VAR_HANDLE.get(this)
             : 0;
         final long walSequenceId = this.walSequenceIdNeeded
             ? (long) WAL_SEQUENCE_ID_VAR_HANDLE.get(this)
             : 0;
 
+        if (previousProcessedSize > 0
+            && (currentProcessOffset < previousProcessedSize)
+            && resizeMemorySegment != null
+        ) {
+            arena.close();
+            arena = resizeArena;
+            memorySegment = resizeMemorySegment;
+            resizeMemorySegment = null;
+            resizeArena = null;
+        }
+
         long availableSize;
         if (currentProcessOffset > currentStampOffset) {
-            availableSize = currentProcessOffset < this.halfArenaSize
-                ? this.halfArenaSize - currentProcessOffset
-                : this.arenaSize - currentProcessOffset;
+            availableSize = currentProcessOffset < this.halfBufferSize
+                ? this.halfBufferSize - currentProcessOffset
+                : this.bufferSize - currentProcessOffset;
         } else if (currentStampOffset > currentProcessOffset) {
             availableSize = currentStampOffset - currentProcessOffset;
         } else {
@@ -160,11 +109,23 @@ public class SWSRRingBufferHandler {
             return availableSize;
         }
 
-        final long processedSize = processor.process(memorySegment, currentProcessOffset, availableSize, walSequenceId, stateSequenceId);
+        final long processedSize = processor.process(
+            memorySegment,
+            targetRingBuffer,
+            currentProcessOffset,
+            -1,
+            (int) availableSize,
+            walSequenceId,
+            snapshotId
+        );
 
-        final long nextProcessOffset = (currentProcessOffset + processedSize) % arenaSize;
+
+        final long nextProcessOffset = (currentProcessOffset + processedSize) % bufferSize;
+
 
         PROCESS_OFFSET_VAR_HANDLE.setRelease(this, nextProcessOffset);
+
+        previousProcessedSize = processedSize;
 
         return processedSize;
     }
@@ -174,18 +135,18 @@ public class SWSRRingBufferHandler {
     }
 
     public long stampOffset() {
-        return (long) STAMP_OFFSET_VAR_HANDLE.getAcquire(this);
+        return (long) WRITE_OFFSET_VAR_HANDLE.getAcquire(this);
     }
 
     public long readyToProcess(int expectedSize, int recordSize) {
-        final long currentStampOffset = (long) STAMP_OFFSET_VAR_HANDLE.getAcquire(this);
+        final long currentStampOffset = (long) WRITE_OFFSET_VAR_HANDLE.getAcquire(this);
         final long currentProcessOffset = (long) PROCESS_OFFSET_VAR_HANDLE.get(this);
 
         long availableSize;
         if (currentProcessOffset > currentStampOffset) {
-            availableSize = currentProcessOffset < this.halfArenaSize
-                ? this.halfArenaSize - currentProcessOffset
-                : this.arenaSize - currentProcessOffset;
+            availableSize = currentProcessOffset < this.halfBufferSize
+                ? this.halfBufferSize - currentProcessOffset
+                : this.bufferSize - currentProcessOffset;
         } else if (currentStampOffset > currentProcessOffset) {
             availableSize = currentStampOffset - currentProcessOffset;
         } else {
@@ -205,12 +166,15 @@ public class SWSRRingBufferHandler {
     }
 
     public long processedForward(long processedSize) {
-        final long nextProcessOffset = ((long) PROCESS_OFFSET_VAR_HANDLE.get(this) + processedSize) % arenaSize;
+        final long nextProcessOffset = ((long) PROCESS_OFFSET_VAR_HANDLE.get(this) + processedSize) % bufferSize;
         PROCESS_OFFSET_VAR_HANDLE.setRelease(this, nextProcessOffset);
         return nextProcessOffset;
     }
 
     public MemorySegment memorySegment() {
+        if (resizeMemorySegment != null) {
+            return resizeMemorySegment;
+        }
         return memorySegment;
     }
 
@@ -221,7 +185,7 @@ public class SWSRRingBufferHandler {
         if (currentStampOffset >= processOffset) {
             return currentStampOffset - processOffset;
         } else {
-            return arenaSize - processOffset + currentStampOffset;
+            return bufferSize - processOffset + currentStampOffset;
         }
     }
 
@@ -232,7 +196,98 @@ public class SWSRRingBufferHandler {
         if (currentReadOffset > stampOffset) {
             return currentReadOffset - stampOffset;
         } else {
-            return arenaSize - stampOffset + currentReadOffset;
+            return bufferSize - stampOffset + currentReadOffset;
         }
+    }
+
+    @Override
+    public void resizeBuffer(Arena newArena, long newBufferSize) {
+        if (resizeMemorySegment != null) {
+            throw new IllegalStateException("Buffer is already in resizing");
+        }
+        this.resizeArena = newArena;
+        this.resizeMemorySegment = resizeArena.allocate(newBufferSize, CPU_CACHE_LINE_SIZE);
+        this.bufferSize = newBufferSize;
+        this.halfBufferSize = newBufferSize >> 1;
+    }
+
+    @Override
+    public long acquireWriteOffset() {
+        return (long) WRITE_OFFSET_VAR_HANDLE.getAcquire(this);
+    }
+
+    @Override
+    public long getWriteOffset() {
+        return (long) WRITE_OFFSET_VAR_HANDLE.get(this);
+    }
+
+    @Override
+    public long acquireProcessOffset() {
+        return (long) PROCESS_OFFSET_VAR_HANDLE.getAcquire(this);
+    }
+
+    @Override
+    public long getProcessOffset() {
+        return (long) PROCESS_OFFSET_VAR_HANDLE.get(this);
+    }
+
+    @Override
+    public long getBufferSize() {
+        return bufferSize;
+    }
+
+    @Override
+    public void releaseWriteOffset(long writeOffset) {
+        WRITE_OFFSET_VAR_HANDLE.setRelease(this, writeOffset);
+    }
+
+    @Override
+    public void setWriteOffset(long writeOffset) {
+        WRITE_OFFSET_VAR_HANDLE.set(this, writeOffset);
+    }
+
+    @Override
+    public void releaseProcessOffset(long processOffset) {
+        PROCESS_OFFSET_VAR_HANDLE.setRelease(this, processOffset);
+    }
+
+    @Override
+    public void setProcessOffset(long processOffset) {
+        PROCESS_OFFSET_VAR_HANDLE.set(this, processOffset);
+    }
+
+    @Override
+    public boolean compareAndSetWriteOffset(long expectedWriteOffset, long newWriteOffset) {
+        return WRITE_OFFSET_VAR_HANDLE.compareAndSet(this, expectedWriteOffset, newWriteOffset);
+    }
+
+    @Override
+    public boolean walSequenceIdNeeded() {
+        return walSequenceIdNeeded;
+    }
+
+    @Override
+    public boolean snapshotIdNeeded() {
+        return snapshotIdNeeded;
+    }
+
+    @Override
+    public long getWalSequenceId() {
+        return (long) WAL_SEQUENCE_ID_VAR_HANDLE.get(this);
+    }
+
+    @Override
+    public void setWalSequenceId(long walSequenceId) {
+        WAL_SEQUENCE_ID_VAR_HANDLE.set(this, walSequenceId);
+    }
+
+    @Override
+    public long getSnapshotId() {
+        return (long) SNAPSHOT_ID_VAR_HANDLE.get(this);
+    }
+
+    @Override
+    public void setSnapshotId(long snapshotId) {
+        SNAPSHOT_ID_VAR_HANDLE.set(this, snapshotId);
     }
 }

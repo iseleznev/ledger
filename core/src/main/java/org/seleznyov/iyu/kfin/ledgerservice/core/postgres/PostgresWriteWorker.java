@@ -107,8 +107,8 @@ public class PostgresWriteWorker implements Runnable {
                 final int sourceBatchSize = (int) WRITE_SIZE_VAR_HANDLE.getAcquire(this);
 
                 if (this.processedOffset != sourceOffset) {
-                    final long wroteSize = postgresWriter.write(memorySegment, sourceOffset, sourceBatchSize);
-                    processedOffset = (sourceOffset + wroteSize) % arenaSize;
+                    final long writtenSize = postgresWriter.write(memorySegment, sourceOffset, sourceBatchSize);
+                    processedOffset = (sourceOffset + writtenSize) % arenaSize;
 
                     if (this.processedOffset == (sourceOffset + sourceBatchSize) % arenaSize) {
                         COMPLETE_VAR_HANDLE.setRelease(this, true);

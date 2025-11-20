@@ -3,8 +3,6 @@ package org.seleznyov.iyu.kfin.ledgerservice.core.actor.processor;
 import org.seleznyov.iyu.kfin.ledgerservice.core.configuration.properties.LedgerConfiguration;
 import org.seleznyov.iyu.kfin.ledgerservice.core.hashtable.AccountPartitionHashTable;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.SWSRRingBufferHandler;
-import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.handler.SimpleSWSRRingBufferHandler;
-import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.processor.RingBufferProcessor;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.stamper.EntryRecordRingBufferStamper;
 import org.seleznyov.iyu.kfin.ledgerservice.core.ringbuffer.stamper.SnapshotRingBufferStamper;
 import org.slf4j.Logger;
@@ -21,7 +19,7 @@ import static org.seleznyov.iyu.kfin.ledgerservice.core.model.EntryType.DEBIT;
 import static org.seleznyov.iyu.kfin.ledgerservice.core.utils.OrdinalUtils.nextTimestampBasedOrdinal;
 import static org.seleznyov.iyu.kfin.ledgerservice.core.utils.PartitionUtils.partitionNumber;
 
-public class PartitionActorTransferRingBufferProcessor implements RingBufferProcessor {
+public class PartitionActorTransferRingBufferProcessor implements SequenceIdRingBufferProcessor {
 
     private static final Logger log = LoggerFactory.getLogger(PartitionActorTransferRingBufferProcessor.class);
 
@@ -56,7 +54,7 @@ public class PartitionActorTransferRingBufferProcessor implements RingBufferProc
     }
 
     @Override
-    public int beforeBatchOperationGap() {
+    public int beforeBatchProcessGap() {
         return 0;
     }
 

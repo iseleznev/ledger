@@ -3,10 +3,6 @@ package org.seleznyov.iyu.kfin.ledgerservice.core.hashtable;
 import java.lang.foreign.MemorySegment;
 import java.util.UUID;
 
-import static java.lang.foreign.ValueLayout.JAVA_LONG;
-import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.AccountPartitionHashTableConstants.HASH_TABLE_LAST_SNAPSHOT_ENTRIES_COUNT_OFFSET;
-import static org.seleznyov.iyu.kfin.ledgerservice.core.constants.AccountPartitionHashTableConstants.HASH_TABLE_LAST_SNAPSHOT_NANOS_OFFSET;
-
 /**
  * Interface for account partition hash table implementations.
  * Provides offset-based operations on memory-mapped data structures using MemorySegment.
@@ -60,14 +56,20 @@ public interface AccountPartitionHashTable {
      * Put account with all fields into hash table
      * @return memory offset of the account entry
      */
-    long put(UUID key, long balance, long ordinal, long count);
+    long put(UUID accountId, long balance, UUID entryRecordId, long ordinal, long count);
+
+    /**
+     * Put account with all fields into hash table (using entry record ID parts)
+     * @return memory offset of the account entry
+     */
+    long put(UUID accountId, long balance, long entryRecordIdMsb, long entryRecordIdLsb, long ordinal, long count);
 
     long put(UUID accountId);
 
     /**
      * Update account fields at given offset
      */
-    void update(long currentOffset, long balance, long ordinal, long count);
+    void update(long currentOffset, long balance, long entryRecordIdMsb, long entryRecordIdLsb, long ordinal, long count);
 
     /**
      * Update current ordinal sequence at given offset
@@ -114,6 +116,26 @@ public interface AccountPartitionHashTable {
     void updateCount(long currentOffset, long count);
 
     /**
+     * Update entry record ID at given offset (using MSB and LSB parts)
+     */
+    void updateEntryRecordId(long currentOffset, long entryRecordIdMsb, long entryRecordIdLsb);
+
+    /**
+     * Update entry record ID and ordinal at given offset (using MSB and LSB parts)
+     */
+    void updateEntryRecordIdWithOrdinal(long currentOffset, long entryRecordIdMsb, long entryRecordIdLsb, long ordinal);
+
+    /**
+     * Update entry record ID at given offset
+     */
+    void updateEntryRecordId(long currentOffset, UUID entryRecordId);
+
+    /**
+     * Update entry record ID and ordinal at given offset
+     */
+    void updateEntryRecordId(long currentOffset, UUID entryRecordId, long ordinal);
+
+    /**
      * Get memory offset for account key
      * @return memory offset or -1 if not found
      */
@@ -146,12 +168,30 @@ public interface AccountPartitionHashTable {
      */
     long getOrdinal(long offset);
 
+    /**
+     * Get entry record ID at given offset
+     * @return entry record ID UUID
+     */
+    UUID getEntryRecordId(long offset);
+
+    /**
+     * Get entry record ID MSB (most significant bits) at given offset
+     */
+    long getEntryRecordIdMsb(long offset);
+
+    /**
+     * Get entry record ID LSB (least significant bits) at given offset
+     */
+    long getEntryRecordIdLsb(long offset);
+
     long getAccountTableOrdinal(long offset);
 
     /**
      * Increment and return ordinal at given offset
      */
     long ordinalForward(long offset);
+
+    UUID entryRecordIdForward(long offset);
 
     /**
      * Get count for account key

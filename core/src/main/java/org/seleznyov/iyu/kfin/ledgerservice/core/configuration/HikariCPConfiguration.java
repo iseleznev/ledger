@@ -42,12 +42,12 @@ public class HikariCPConfiguration {
         // Минимум: 1 connection per worker + запас для metadata queries
         int minPoolSize = config.minPoolSize() != null
             ? config.minPoolSize()
-            : config.workerThreadsCount() + 2;
+            : config.workerThreadsPerStripePipelineCount() + 2;
 
         // Максимум: workers + буфер для пиковой нагрузки
         int maxPoolSize = config.maxPoolSize() != null
             ? config.maxPoolSize()
-            : config.workerThreadsCount() * 2 + 5;
+            : config.workerThreadsPerStripePipelineCount() * 2 + 5;
 
         hikariConfig.setMinimumIdle(minPoolSize);
         hikariConfig.setMaximumPoolSize(maxPoolSize);

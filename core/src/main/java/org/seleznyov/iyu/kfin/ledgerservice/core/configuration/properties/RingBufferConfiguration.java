@@ -1,12 +1,12 @@
 package org.seleznyov.iyu.kfin.ledgerservice.core.configuration.properties;
 
 public record RingBufferConfiguration(
-    SimpleSWSRRingBufferConfiguration commitsConfirmations,
+    SWSRRingBufferConfiguration commitsConfirmations,
     EventLoopMWSRRingBufferConfiguration transferRequests,
-    SimpleSWSRRingBufferConfiguration actorTransferOperations,
-    SimpleSWSRRingBufferConfiguration entryRecords,
-    SimpleSWSRRingBufferConfiguration snapshots,
-    SimpleSWSRRingBufferConfiguration externalPartitionsAmounts,
+    SWSRRingBufferConfiguration actorTransferOperations,
+    SWSRRingBufferConfiguration entries,
+    SWSRRingBufferConfiguration snapshots,
+    SWSRRingBufferConfiguration externalPartitionsAmounts,
     PipelineSWSRRingBufferConfiguration walProcessing,
     PipelineSWSRRingBufferConfiguration snapshotProcessing,
     EventLoopSWSRRingBufferConfiguration wal

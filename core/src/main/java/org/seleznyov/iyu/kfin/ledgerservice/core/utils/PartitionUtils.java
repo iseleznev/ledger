@@ -87,8 +87,11 @@ public class PartitionUtils {
     public static int partitionNumber(UUID accountId, int totalPartitions) {
         long msb = accountId.getMostSignificantBits();
         long lsb = accountId.getLeastSignificantBits();
+        return partitionNumber(msb, lsb, totalPartitions);
+    }
 
-        long hash = msb ^ lsb;
+    public static int partitionNumber(long accountIdMsb, long accountIdLsb, int totalPartitions) {
+        long hash = accountIdMsb ^ accountIdLsb;
         hash ^= (hash >>> 32);
 
         // Проверяем power of 2
@@ -104,8 +107,11 @@ public class PartitionUtils {
     public static int instanceNumber(UUID accountId, int totalInstances) {
         long msb = accountId.getMostSignificantBits();
         long lsb = accountId.getLeastSignificantBits();
+        return instanceNumber(msb, lsb, totalInstances);
+    }
 
-        long hash = msb ^ lsb;
+    public static int instanceNumber(long accountIdMsb, long accountIdLsb, int totalInstances) {
+        long hash = accountIdMsb ^ accountIdLsb;
         hash ^= (hash >>> 32);
 
         // Проверяем power of 2

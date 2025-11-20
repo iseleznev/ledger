@@ -5,7 +5,7 @@ package org.seleznyov.iyu.kfin.ledgerservice.core.configuration.properties;
  */
 public record PostgreSQLConfiguration(
     // Worker configuration
-    int workerThreadsCount,
+    int workerThreadsPerStripePipelineCount,
     int stageTablesPerWorkerThreadCount,
     int copyThreadsCount,
     int batchRecordsCount,
